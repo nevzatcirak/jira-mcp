@@ -28,6 +28,7 @@ import { registerJiraMoveIssuesToSprint } from "./jiraMoveIssuesToSprint.js";
 import { registerJiraSearchIssues } from "./jiraSearchIssues.js";
 import { registerJiraTransitionIssue } from "./jiraTransitionIssue.js";
 import { registerJiraUpdateIssue } from "./jiraUpdateIssue.js";
+import { registerJiraAddWatcher, registerJiraListWatchers, registerJiraRemoveWatcher } from "./jiraWatchers.js";
 
 export interface ToolContext {
   config: JiraConfig;
@@ -53,6 +54,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraGetSprintIssues(server, ctx);
   registerJiraListTransitions(server, ctx);
   registerJiraFindUser(server, ctx);
+  registerJiraListWatchers(server, ctx);
   registerJiraListProjects(server, ctx);
   registerJiraGetProjectMeta(server, ctx);
   // Write tools
@@ -65,6 +67,8 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraListWorklogs(server, ctx);
   registerJiraLinkIssues(server, ctx);
   registerJiraAddRemoteLink(server, ctx);
+  registerJiraAddWatcher(server, ctx);
+  registerJiraRemoveWatcher(server, ctx);
   registerJiraAddAttachment(server, ctx);
   registerJiraMoveIssuesToSprint(server, ctx);
   // Extensibility

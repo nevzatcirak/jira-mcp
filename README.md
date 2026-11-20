@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (25 tools)
+## ✨ Features (28 tools)
 
 ### 🔍 Discovery
 
@@ -78,6 +78,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_list_projects` | Projects the user can browse | `query?`, `startAt?`, `maxResults?` |
 | `jira_get_project_meta` | Required fields + allowed values per issue type — call before create/update | `project?` or `issueKey?` |
 | `jira_find_user` | Find users by username / display name before assigning | `query`, `maxResults?`, `startAt?` |
+| `jira_list_watchers` | Watchers (Monitored By) of an issue: `{watchCount, watchers}` | `issueKey` |
 | `jira_list_transitions` | Available workflow transitions for an issue | `issueKey` |
 
 ### 📖 Reading
@@ -101,6 +102,8 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_transition_issue` | Semantic move: by target status **or** transition id | `issueKey`, `toStatus?` / `transitionId?`, `comment?` |
 | `jira_assign_issue` | Assign a user, or unassign with `"-none-"` | `issueKey`, `assignee` |
 | `jira_add_comment` | Add a comment (wiki string on Server/DC, ADF on Cloud — automatic) | `issueKey`, `comment` |
+| `jira_add_watcher` | Add a watcher (Monitored By) to an issue | `issueKey`, `username` |
+| `jira_remove_watcher` | Remove a watcher from an issue | `issueKey`, `username` |
 
 **Estimates (time tracking).** `jira_create_issue` and `jira_update_issue` accept `originalEstimate`
 and `remainingEstimate` as Jira duration strings (`"2h"`, `"1d 4h"`, `"30m"`, `"1w 2d 3h"`):
@@ -114,6 +117,28 @@ and `remainingEstimate` as Jira duration strings (`"2h"`, `"1d 4h"`, `"30m"`, `"
 > number of seconds everywhere). Estimates are only sent when provided; on update, fields you
 > omit are left untouched. On Cloud, a known Atlassian bug (JRACLOUD-67539) makes a
 > single-field update overwrite the other estimate — send both together on Cloud.
+
+**Watchers (Monitored By).** Jira's *Monitored By* field is the **watchers** API. Use
+`jira_add_watcher` / `jira_remove_watcher` / `jira_list_watchers` to manage who follows a task —
+for example, adding the whole team as watchers of a meeting task so everyone gets update mails:
+
+```json
+{ "tool": "jira_add_watcher", "arguments": { "issueKey": "ABC-123", "username": "jdoe" } }
+{ "tool": "jira_add_watcher", "arguments": { "issueKey": "ABC-123", "username": "asmith" } }
+{ "tool": "jira_add_watcher", "arguments": { "issueKey": "ABC-123", "username": "mbrown" } }
+```
+
+```json
+{ "tool": "jira_list_watchers", "arguments": { "issueKey": "ABC-123" } }
+```
+
+```json
+{ "watchCount": 3, "watchers": [{ "name": "jdoe", "displayName": "Jane Doe", "active": true }, { "name": "asmith", "displayName": "Alice Smith", "active": true }, { "name": "mbrown", "displayName": "Mike Brown", "active": true }] }
+```
+
+On Server/DC the username is sent as `?username=`; on Cloud a display name is resolved to the
+`accountId` first and sent as `{"accountId": ...}` — chosen automatically from the deployment
+type. Adding an already-watching user is a no-op that reports `"alreadyWatching": true`.
 
 ### ⏱️ Time & Links
 
@@ -167,7 +192,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.1.1
+# @nevzatcirak/jira-mcp 1.2.0
 ```
 
 ---
@@ -502,6 +527,11 @@ Extra fields can be merged in via `fields` (deduplicated; `*all`/`*navigable` ar
 ```
 
 Keep passing `startAt: nextStartAt` until `hasMore` is `false`.
+
+**Project search.** `jira_list_projects` `query` is supported **server-side on Jira 8+** (Cloud
+and Server/DC 8+ both filter and paginate on the server, so `total` is the real match count). On
+older Server/DC instances — where `/rest/api/2/project/search` does not exist — the tool falls
+back to the plain `/project` endpoint and filters key/name client-side (case-insensitive contains).
 
 **Truncation rules.**
 

@@ -1,14 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { pageMeta, extractItems, asEnvelope } from "../agile/agileClient.js";
-import { toMcpError } from "../util/errors.js";
+import { JiraMcpError, toMcpError } from "../util/errors.js";
 import { asRecord, asString } from "../util/json.js";
 import type { ToolContext } from "./registry.js";
 
 /**
  * GET /rest/api/2/project (Server/DC, plain array) vs
  * GET /rest/api/3/project/search (Cloud, paginated) — deployment chosen by
- * the InstanceProfile. Cards: {key, name, id, style?/type?}.
+ * the InstanceProfile. Server/DC 8+ uses GET /rest/api/2/project/search
+ * (paginated, server-side query); on 404 (older Server) it falls back to the
+ * plain /project endpoint with a client-side key/name filter. Cards:
+ * {key, name, id, style?/type?}.
  */
 export function registerJiraListProjects(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -31,11 +34,13 @@ export function registerJiraListProjects(server: McpServer, ctx: ToolContext): v
           .string()
           .min(1)
           .optional()
-          .describe("Filter by name/key fragment (Cloud native; best-effort on Server)"),
+          .describe("Filter by name/key fragment (server-side on Cloud and Jira Server/DC 8+; client-side fallback on older Server)"),
       },
     },
     async (args) => {
       try {
+        const startAt = args.startAt ?? 0;
+        const maxResults = args.maxResults ?? 25;
         const { type } = await ctx.profile.resolve();
         let projects: unknown[];
         let meta: { total: number; startAt: number; maxResults: number; hasMore: boolean; nextStartAt: number | null };
@@ -43,22 +48,49 @@ export function registerJiraListProjects(server: McpServer, ctx: ToolContext): v
           const payload = asEnvelope(
             await ctx.client.request("api/3/project/search", {
               query: {
-                startAt: args.startAt,
-                maxResults: args.maxResults,
+                startAt,
+                maxResults,
                 query: args.query,
               },
             }),
           );
           projects = extractItems(payload, ["values"]);
-          meta = pageMeta(payload, args.startAt, args.maxResults, projects.length);
+          meta = pageMeta(payload, startAt, maxResults, projects.length);
+        } else if (args.query !== undefined) {
+          // Server/DC 8+: /project/search paginates and filters server-side.
+          try {
+            const payload = asEnvelope(
+              await ctx.client.request("api/2/project/search", {
+                query: {
+                  startAt,
+                  maxResults,
+                  query: args.query,
+                },
+              }),
+            );
+            projects = extractItems(payload, ["values"]);
+            meta = pageMeta(payload, startAt, maxResults, projects.length);
+          } catch (err) {
+            if (!isNotFound(err)) throw err;
+            // Older Server/DC (no /project/search): plain /project, filter client-side.
+            const all = await ctx.client.request<unknown>("api/2/project");
+            const list = Array.isArray(all) ? all : [];
+            const needle = args.query.toLowerCase();
+            const filtered = list.filter((project) => {
+              const record = asRecord(project);
+              const key = asString(record?.key)?.toLowerCase() ?? "";
+              const name = asString(record?.name)?.toLowerCase() ?? "";
+              return key.includes(needle) || name.includes(needle);
+            });
+            projects = filtered.slice(startAt, startAt + maxResults);
+            meta = pageMeta({ total: filtered.length }, startAt, maxResults, projects.length);
+          }
         } else {
-          // Server/DC: plain array, no server-side pagination.
-          const all = await ctx.client.request<unknown>("api/2/project", {
-            query: args.query ? { query: args.query } : undefined,
-          });
+          // Server/DC without query: plain array, no server-side pagination.
+          const all = await ctx.client.request<unknown>("api/2/project");
           const list = Array.isArray(all) ? all : [];
-          projects = list.slice(args.startAt, args.startAt + args.maxResults);
-          meta = pageMeta({ total: list.length }, args.startAt, args.maxResults, projects.length);
+          projects = list.slice(startAt, startAt + maxResults);
+          meta = pageMeta({ total: list.length }, startAt, maxResults, projects.length);
         }
         const body = { ...meta, projects: projects.map(projectProjectCard) };
         return { content: [{ type: "text", text: JSON.stringify(body) }] };
@@ -67,6 +99,10 @@ export function registerJiraListProjects(server: McpServer, ctx: ToolContext): v
       }
     },
   );
+}
+
+function isNotFound(err: unknown): boolean {
+  return err instanceof JiraMcpError && err.code === "JIRA_404";
 }
 
 function projectProjectCard(project: unknown): Record<string, unknown> {
