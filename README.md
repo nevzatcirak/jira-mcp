@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (28 tools)
+## ✨ Features (33 tools)
 
 ### 🔍 Discovery
 
@@ -79,7 +79,8 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_get_project_meta` | Required fields + allowed values per issue type — call before create/update | `project?` or `issueKey?` |
 | `jira_find_user` | Find users by username / display name before assigning | `query`, `maxResults?`, `startAt?` |
 | `jira_list_watchers` | Watchers (Monitored By) of an issue: `{watchCount, watchers}` | `issueKey` |
-| `jira_list_transitions` | Available workflow transitions for an issue | `issueKey` |
+| `jira_list_transitions` | Available workflow transitions for an issue, with required transition fields | `issueKey` |
+| `jira_list_issue_links` | Links of an issue as compact cards `{id, type, direction, otherIssueKey}` | `issueKey` |
 
 ### 📖 Reading
 
@@ -140,6 +141,40 @@ On Server/DC the username is sent as `?username=`; on Cloud a display name is re
 `accountId` first and sent as `{"accountId": ...}` — chosen automatically from the deployment
 type. Adding an already-watching user is a no-op that reports `"alreadyWatching": true`.
 
+**Workflows with required transition fields.** Some transitions require extra fields (e.g. an
+"Active" transition that demands *Original Estimate*). `jira_list_transitions` expands
+`transitions.fields` and reports them:
+
+```json
+{ "tool": "jira_list_transitions", "arguments": { "issueKey": "OCTOPUS-1356" } }
+```
+
+```json
+{ "transitions": [{ "id": "21", "name": "Active", "toStatus": "Active",
+  "requiredFields": [{ "key": "timetracking", "name": "Time Tracking", "required": true,
+    "schema": { "type": "timetracking", "system": "timetracking" } }] }] }
+```
+
+Pass them via `jira_transition_issue`'s `fields` parameter (a free-form object — the workflow
+field set is instance-specific; depth/size are bounded, nothing is validated client-side):
+
+```json
+{ "tool": "jira_transition_issue", "arguments": { "issueKey": "OCTOPUS-1356", "toStatus": "Active",
+  "fields": { "timetracking": { "originalEstimate": "3d" } } } }
+```
+
+**Write-verify.** `jira_update_issue` and `jira_transition_issue` read the written fields back
+with one extra GET and return a `verified` block — one entry per written field:
+
+```json
+{ "key": "OCTOPUS-1356", "updated": ["parent"],
+  "verified": [{ "key": "parent", "requested": { "key": "OCTOPUS-100" }, "applied": false,
+    "note": "parent is null on the issue — Jira accepted the write but did not apply it" }] }
+```
+
+`applied: false` means Jira answered 2xx yet silently ignored the field (field configuration,
+screen differences, permission schemes) — check the note instead of assuming success.
+
 ### ⏱️ Time & Links
 
 | Tool | Purpose | Key parameters |
@@ -147,6 +182,10 @@ type. Adding an already-watching user is a no-op that reports `"alreadyWatching"
 | `jira_add_worklog` | Log work: `'3h 30m'` or decimal hours (`8.05` → `'8h 3m'`); estimate adjust modes | `issueKey`, `timeSpent`, `started?`, `startedHour?` (default `07:30`), `adjustEstimate?: auto\|leave\|new\|manual` |
 | `jira_list_worklogs` | Paginated worklog list | `issueKey`, pagination |
 | `jira_link_issues` | Link two issues (`Relates`, `Blocks`, …) | `linkType`, `inwardIssueKey` / `outwardIssueKey` |
+| `jira_remove_issue_link` | ⚠️ IRREVERSIBLE — delete an issue link by id | `linkId` |
+| `jira_delete_worklog` | ⚠️ IRREVERSIBLE — delete a worklog entry | `issueKey`, `worklogId` |
+| `jira_delete_comment` | ⚠️ IRREVERSIBLE — delete a comment | `issueKey`, `commentId` |
+| `jira_delete_attachment` | ⚠️ IRREVERSIBLE — delete an attachment | `attachmentId` |
 | `jira_add_remote_link` | Attach an external URL to an issue | `issueKey`, `url`, `title?` |
 | `jira_add_attachment` | Upload a local file (max 10 MB) | `issueKey`, `filePath`, `fileName?` |
 
@@ -192,7 +231,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.2.0
+# @nevzatcirak/jira-mcp 1.3.0
 ```
 
 ---
@@ -249,8 +288,9 @@ shim points to with `where jira-mcp` (Windows) or `which jira-mcp` (unix), remov
 package (`npm rm -g <old-package>`), then reinstall this one.
 
 **`"The backlog is not available on Kanban boards"`**
-Jira platform restriction: the backlog endpoint exists only on **Scrum** boards. For a
-Kanban board, use `jira_get_board_issues` with a JQL filter instead.
+Jira platform restriction: the backlog endpoint exists only on **Scrum** boards. `jira_get_board_backlog`
+detects this case and returns the structured error `BACKLOG_NOT_AVAILABLE` with the hint: *Kanban
+boards have no backlog — use `jira_get_board_issues` with a JQL filter instead.*
 
 ---
 

@@ -3,12 +3,16 @@ import { z } from "zod";
 import { JiraMcpError, toMcpError } from "../util/errors.js";
 import type { ToolContext } from "./registry.js";
 import { DURATION_PATTERN, resolveUserFieldValue, timeTrackingFieldValue, withParentHint } from "./writeFields.js";
+import { verifyWrittenFields } from "./writeVerify.js";
 
 /**
  * PUT /rest/api/2/issue/{key} — partial update: only fields explicitly passed
- * are sent; undefined fields are untouched. Returns a one-line confirmation
- * listing the changed fields. labels REPLACE the whole set (Jira semantics);
- * description="" clears the description.
+ * are sent; undefined fields are untouched. labels REPLACE the whole set (Jira
+ * semantics); description="" clears the description.
+ *
+ * After the PUT the written fields are read back with ONE GET and reported in
+ * a `verified` block — Jira can answer 2xx yet silently drop a field
+ * (e.g. parent on unsupported hierarchies), and the agent must see that.
  */
 export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -18,7 +22,9 @@ export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): vo
       description:
         "Update fields of an existing issue. Only provided fields are changed. " +
         "labels REPLACES the whole label set — include existing labels you want " +
-        "to keep. description='' clears the description.",
+        "to keep. description='' clears the description. The response includes a " +
+        "'verified' block: for every written field whether Jira actually applied " +
+        "it (applied=false means the write was silently ignored).",
       inputSchema: {
         issueKey: z.string().min(1).describe("Issue key, e.g. 'ABC-123'"),
         issueType: z.string().min(1).optional().describe("New issue type name"),
@@ -99,11 +105,18 @@ export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): vo
           method: "PUT",
           body: { fields },
         });
-        return {
-          content: [
-            { type: "text", text: `Updated ${args.issueKey} (fields: ${changed.join(", ")})` },
-          ],
+        // Write-verify: one GET with exactly the written keys.
+        const verified = await verifyWrittenFields(ctx, args.issueKey, fields);
+        const body: Record<string, unknown> = {
+          key: args.issueKey,
+          updated: changed,
         };
+        if ("fields" in verified) {
+          body.verified = verified.fields;
+        } else {
+          body.verificationError = verified.error;
+        }
+        return { content: [{ type: "text", text: JSON.stringify(body) }] };
       } catch (err) {
         return toMcpError(withParentHint(err, args.parentKey));
       }

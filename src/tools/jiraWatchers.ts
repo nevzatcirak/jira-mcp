@@ -8,7 +8,7 @@ import { resolveUserFieldValue } from "./writeFields.js";
 /**
  * Jira watchers ("Monitored By" field) — /rest/api/2/issue/{key}/watchers.
  * - GET    → {watchCount, isWatching, watchers: [user]}
- * - POST   → add: Server/DC `?username=`, Cloud body {"accountId": ...}
+ * - POST   → add: Server/DC body `"username"` (JSON string), Cloud body {"accountId": ...}
  * - DELETE → remove, same scheme difference (both via query string)
  * Add/remove return 204 (no body); the fresh watchCount is read back with GET.
  */
@@ -131,18 +131,21 @@ export function registerJiraAddWatcher(server: McpServer, ctx: ToolContext): voi
           };
           return { content: [{ type: "text", text: JSON.stringify(body) }] };
         }
-        // Server/DC: ?username=; Cloud: {"accountId": ...} in the body.
+        // Server/DC expects the username as a JSON string body (e.g. "jdoe");
+        // the client JSON.stringifies, so passing the raw string is correct.
+        // A ?username= query param is NOT honoured by Jira Server on POST.
+        // Cloud: {"accountId": ...} in the body.
         const isCloudRef = "accountId" in ref.query;
         await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/watchers`, {
           method: "POST",
-          query: isCloudRef ? undefined : ref.query,
-          body: isCloudRef ? { accountId: ref.query.accountId } : undefined,
+          body: isCloudRef ? { accountId: ref.query.accountId } : args.username,
         });
         const after = await fetchWatchers(ctx, args.issueKey);
         const body = {
           key: args.issueKey,
           watcher: args.username,
-          added: true,
+          // Verify the POST actually took effect (Jira can 204 without adding).
+          added: isWatching(after.watchers, ref.identity),
           watchCount: after.watchCount ?? null,
         };
         return { content: [{ type: "text", text: JSON.stringify(body) }] };
@@ -190,7 +193,8 @@ export function registerJiraRemoveWatcher(server: McpServer, ctx: ToolContext): 
         const body = {
           key: args.issueKey,
           watcher: args.username,
-          removed: true,
+          // Verify the DELETE actually took effect.
+          removed: !isWatching(after.watchers, ref.identity),
           watchCount: after.watchCount ?? null,
         };
         return { content: [{ type: "text", text: JSON.stringify(body) }] };

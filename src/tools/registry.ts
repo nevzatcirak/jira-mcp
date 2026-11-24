@@ -11,6 +11,7 @@ import { registerJiraProviderCall } from "./jiraProviderCall.js";
 import { registerJiraAssignIssue } from "./jiraAssignIssue.js";
 import { registerJiraCreateIssue } from "./jiraCreateIssue.js";
 import { registerJiraFindUser } from "./jiraFindUser.js";
+import { registerJiraDeleteAttachment, registerJiraDeleteComment, registerJiraDeleteWorklog } from "./jiraDeleteTools.js";
 import { registerJiraGetBoardBacklog } from "./jiraGetBoardBacklog.js";
 import { registerJiraGetBoardIssues } from "./jiraGetBoardIssues.js";
 import { registerJiraGetIssue } from "./jiraGetIssue.js";
@@ -19,6 +20,7 @@ import { registerJiraGetProjectMeta } from "./jiraGetProjectMeta.js";
 import { registerJiraGetServerInfo } from "./jiraGetServerInfo.js";
 import { registerJiraGetSprintIssues } from "./jiraGetSprintIssues.js";
 import { registerJiraLinkIssues } from "./jiraLinkIssues.js";
+import { registerJiraListIssueLinks, registerJiraRemoveIssueLink } from "./jiraIssueLinkTools.js";
 import { registerJiraListBoards } from "./jiraListBoards.js";
 import { registerJiraListProjects } from "./jiraListProjects.js";
 import { registerJiraListSprints } from "./jiraListSprints.js";
@@ -57,6 +59,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraListWatchers(server, ctx);
   registerJiraListProjects(server, ctx);
   registerJiraGetProjectMeta(server, ctx);
+  registerJiraListIssueLinks(server, ctx);
   // Write tools
   registerJiraCreateIssue(server, ctx);
   registerJiraUpdateIssue(server, ctx);
@@ -66,11 +69,16 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraAddWorklog(server, ctx);
   registerJiraListWorklogs(server, ctx);
   registerJiraLinkIssues(server, ctx);
+  registerJiraRemoveIssueLink(server, ctx);
   registerJiraAddRemoteLink(server, ctx);
   registerJiraAddWatcher(server, ctx);
   registerJiraRemoveWatcher(server, ctx);
   registerJiraAddAttachment(server, ctx);
   registerJiraMoveIssuesToSprint(server, ctx);
+  // Destructive (irreversible) tools
+  registerJiraDeleteWorklog(server, ctx);
+  registerJiraDeleteComment(server, ctx);
+  registerJiraDeleteAttachment(server, ctx);
   // Extensibility
   registerJiraProviderCall(server, ctx);
 }

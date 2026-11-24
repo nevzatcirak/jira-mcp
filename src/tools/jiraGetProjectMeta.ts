@@ -69,27 +69,68 @@ function extractProjectKey(issueKey: string): string {
   return match[1] as string;
 }
 
-/** Server/DC: single createmeta call with expanded issuetype fields. */
+/** Server/DC: single createmeta call with expanded issuetype fields.
+ *  Some newer Server/DC versions (e.g. 10.3.x) removed the legacy createmeta
+ *  endpoint (HTTP 404) — there we fall back to the project-scoped
+ *  /issue/createmeta/{project}/issuetypes path (also used on Cloud). */
 async function serverIssueTypes(
   ctx: ToolContext,
   projectKey: string,
 ): Promise<Record<string, unknown>[]> {
-  const payload = asRecord(
-    await ctx.client.request("api/2/issue/createmeta", {
-      query: { projectKeys: projectKey, expand: "projects.issuetypes.fields" },
-    }),
-  );
-  const projects = Array.isArray(payload?.projects) ? payload.projects : [];
-  const project = asRecord(projects[0]);
-  const issuetypes = Array.isArray(project?.issuetypes) ? project.issuetypes : [];
-  return issuetypes.map((raw) => {
+  try {
+    const payload = asRecord(
+      await ctx.client.request("api/2/issue/createmeta", {
+        query: { projectKeys: projectKey, expand: "projects.issuetypes.fields" },
+      }),
+    );
+    const projects = Array.isArray(payload?.projects) ? payload.projects : [];
+    const project = asRecord(projects[0]);
+    const issuetypes = Array.isArray(project?.issuetypes) ? project.issuetypes : [];
+    return issuetypes.map((raw) => {
+      const it = asRecord(raw);
+      return {
+        id: asString(it?.id),
+        name: asString(it?.name),
+        requiredFields: requiredFieldsFromMap(asRecord(it?.fields)),
+      };
+    });
+  } catch (err) {
+    if (err instanceof JiraMcpError && err.code === "JIRA_404") {
+      // Legacy createmeta is gone on this instance — project-scoped fallback.
+      return await scopedIssueTypes(ctx, projectKey);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Project-scoped createmeta: GET /rest/api/2/issue/createmeta/{project}/issuetypes
+ * (+ one field fetch per issue type, capped). Used on Cloud and as the
+ * Server/DC fallback when the legacy createmeta endpoint returns 404
+ * (verified on Server 10.3.20: this path answers HTTP 200).
+ */
+async function scopedIssueTypes(
+  ctx: ToolContext,
+  projectKey: string,
+): Promise<Record<string, unknown>[]> {
+  const projectPath = `api/2/issue/createmeta/${encodeURIComponent(projectKey)}`;
+  const listPayload = asRecord(await ctx.client.request(`${projectPath}/issuetypes`));
+  const types = extractIssueTypes(listPayload).slice(0, MAX_ISSUETYPES);
+  const result: Record<string, unknown>[] = [];
+  for (const raw of types) {
     const it = asRecord(raw);
-    return {
-      id: asString(it?.id),
-      name: asString(it?.name),
-      requiredFields: requiredFieldsFromMap(asRecord(it?.fields)),
-    };
-  });
+    const id = asString(it?.id);
+    if (!id) continue;
+    const fieldsPayload = asRecord(
+      await ctx.client.request(`${projectPath}/issuetypes/${encodeURIComponent(id)}`),
+    );
+    const fieldsMap = asRecord(fieldsPayload?.fields);
+    const requiredFields = fieldsMap
+      ? requiredFieldsFromMap(fieldsMap)
+      : requiredFieldsFromList(Array.isArray(fieldsPayload?.values) ? fieldsPayload.values : []);
+    result.push({ id, name: asString(it?.name), requiredFields });
+  }
+  return result;
 }
 
 /** Cloud: editmeta for an issue key, or per-issue-type createmeta for a project. */
@@ -110,24 +151,7 @@ async function cloudIssueTypes(
       },
     ];
   }
-  const projectPath = `api/2/issue/createmeta/${encodeURIComponent(projectKey)}`;
-  const listPayload = asRecord(await ctx.client.request(`${projectPath}/issuetypes`));
-  const types = extractIssueTypes(listPayload).slice(0, MAX_ISSUETYPES);
-  const result: Record<string, unknown>[] = [];
-  for (const raw of types) {
-    const it = asRecord(raw);
-    const id = asString(it?.id);
-    if (!id) continue;
-    const fieldsPayload = asRecord(
-      await ctx.client.request(`${projectPath}/issuetypes/${encodeURIComponent(id)}`),
-    );
-    const fieldsMap = asRecord(fieldsPayload?.fields);
-    const requiredFields = fieldsMap
-      ? requiredFieldsFromMap(fieldsMap)
-      : requiredFieldsFromList(Array.isArray(fieldsPayload?.values) ? fieldsPayload.values : []);
-    result.push({ id, name: asString(it?.name), requiredFields });
-  }
-  return result;
+  return await scopedIssueTypes(ctx, projectKey);
 }
 
 function extractIssueTypes(payload: Record<string, unknown> | null): unknown[] {
