@@ -71,6 +71,25 @@ export function registerJiraGetBoardBacklog(server: McpServer, ctx: ToolContext)
             }),
           );
         }
+        // Kanban boards have no backlog at all — the Agile API answers
+        // "Backlog is not available for this board" (HTTP 400). Turn that into
+        // a structured error with an actionable hint instead of a bare 400.
+        if (
+          err instanceof JiraMcpError &&
+          err.code === "JIRA_400" &&
+          /backlog is not (available|enabled)/i.test(err.message)
+        ) {
+          return toMcpError(
+            new JiraMcpError({
+              code: "BACKLOG_NOT_AVAILABLE",
+              message: err.message,
+              hint:
+                "Kanban boards have no backlog — use jira_get_board_issues with a " +
+                "JQL filter instead.",
+              jiraErrors: err.body.jiraErrors,
+            }),
+          );
+        }
         return toMcpError(err);
       }
     },

@@ -160,7 +160,7 @@ describe("watcher tool handlers (mocked HTTP)", () => {
     expect(String(url)).toBe("https://jira.example.com/rest/api/2/issue/OCT-1/watchers");
   });
 
-  it("jira_add_watcher on Server posts ?username= and reads back the new watchCount", async () => {
+  it("jira_add_watcher on Server posts the username as a JSON string body and reads back the new watchCount", async () => {
     fetchMock
       .mockResolvedValueOnce(jsonBody(200, { watchCount: 1, watchers: [{ name: "other", displayName: "Other", active: true }] }))
       .mockResolvedValueOnce(empty(204))
@@ -171,9 +171,10 @@ describe("watcher tool handlers (mocked HTTP)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const [, postInit] = fetchMock.mock.calls[1] as [URL, RequestInit];
     expect(postInit.method).toBe("POST");
-    expect(postInit.body).toBeUndefined();
+    // Jira Server expects the username as a JSON string body ("jdoe").
+    expect(postInit.body).toBe('"jdoe"');
     const [postUrl] = fetchMock.mock.calls[1] as [URL];
-    expect(String(postUrl)).toBe("https://jira.example.com/rest/api/2/issue/OCT-1/watchers?username=jdoe");
+    expect(String(postUrl)).toBe("https://jira.example.com/rest/api/2/issue/OCT-1/watchers");
   });
 
   it("jira_add_watcher reports alreadyWatching and skips the POST", async () => {

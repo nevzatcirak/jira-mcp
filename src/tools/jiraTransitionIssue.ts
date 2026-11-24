@@ -4,6 +4,7 @@ import { JiraMcpError, toMcpError } from "../util/errors.js";
 import { asRecord, asString } from "../util/json.js";
 import type { ToolContext } from "./registry.js";
 import { commentBody } from "./writeFields.js";
+import { assertFieldsPayloadSize, verifyWrittenFields } from "./writeVerify.js";
 
 export interface TransitionMatch {
   id: string;
@@ -72,6 +73,14 @@ function availableList(transitions: readonly unknown[]): string {
  * POST /rest/api/2/issue/{key}/transitions — semantic status transition:
  * resolve `toStatus` against the live workflow (name or target status,
  * case-insensitive) or use an explicit `transitionId`.
+ *
+ * `fields` carries transition-screen fields (e.g. timetracking on a transition
+ * that requires Original Estimate). The set of required fields varies per
+ * instance — use jira_list_transitions (requiredFields) to discover them; the
+ * payload is passed through with only depth/size limits, no schema validation.
+ *
+ * After the POST the written values are read back with ONE GET and reported
+ * in a `verified` block (status + every field from `fields`).
  */
 export function registerJiraTransitionIssue(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -82,7 +91,10 @@ export function registerJiraTransitionIssue(server: McpServer, ctx: ToolContext)
         "Move an issue through its workflow. Give toStatus (target status or " +
         "transition name, case-insensitive; ambiguous matches are rejected with " +
         "the candidate list) or an explicit transitionId from jira_list_transitions. " +
-        "Optionally add a comment with the transition.",
+        "Optionally add a comment with the transition, and `fields` for required " +
+        "transition fields (e.g. {\"timetracking\":{\"originalEstimate\":\"3d\"}} — " +
+        "see requiredFields in jira_list_transitions). The response 'verified' " +
+        "block reports whether the status/fields were actually applied.",
       inputSchema: {
         issueKey: z.string().min(1).describe("Issue key, e.g. 'ABC-123'"),
         toStatus: z
@@ -95,6 +107,14 @@ export function registerJiraTransitionIssue(server: McpServer, ctx: ToolContext)
           .optional()
           .describe("Explicit transition id from jira_list_transitions"),
         comment: z.string().min(1).optional().describe("Optional comment added with the transition"),
+        fields: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe(
+            "Transition fields object sent as {\"fields\": {...}} in the transition " +
+              "payload, e.g. {\"timetracking\": {\"originalEstimate\": \"3d\"}}. " +
+              "Field set depends on the instance's workflow — see jira_list_transitions requiredFields.",
+          ),
       },
     },
     async (args) => {
@@ -136,15 +156,33 @@ export function registerJiraTransitionIssue(server: McpServer, ctx: ToolContext)
         if (args.comment) {
           body.update = { comment: [{ add: { body: await commentBody(ctx, args.comment) } }] };
         }
+        let transitionFields: Record<string, unknown> | undefined;
+        if (args.fields !== undefined) {
+          // Depth/size bound only — the field set is instance-specific, so no
+          // schema validation is possible.
+          assertFieldsPayloadSize(args.fields);
+          transitionFields = args.fields;
+          body.fields = args.fields;
+        }
         await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/transitions`, {
           method: "POST",
           body,
         });
-        const result = {
+        // Write-verify: one GET covering the status and every transition field.
+        const written: Record<string, unknown> = {};
+        if (matched) written.status = matched.toStatus;
+        if (transitionFields) Object.assign(written, transitionFields);
+        const verified = await verifyWrittenFields(ctx, args.issueKey, written);
+        const result: Record<string, unknown> = {
           key: args.issueKey,
           transitionId,
           toStatus: matched?.toStatus ?? null,
         };
+        if ("fields" in verified) {
+          result.verified = verified.fields;
+        } else {
+          result.verificationError = verified.error;
+        }
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       } catch (err) {
         return toMcpError(err);
