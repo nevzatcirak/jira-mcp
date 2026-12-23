@@ -231,7 +231,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.3.1
+# @nevzatcirak/jira-mcp 1.3.2
 ```
 
 ---
@@ -315,6 +315,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**Cloud support.** v1.3.2: v3 endpoints for ADF content, project meta, watcher, remote link, link issues Cloud parity.
 
 ---
 

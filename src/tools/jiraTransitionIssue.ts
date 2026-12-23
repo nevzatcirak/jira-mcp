@@ -70,7 +70,8 @@ function availableList(transitions: readonly unknown[]): string {
 }
 
 /**
- * POST /rest/api/2/issue/{key}/transitions — semantic status transition:
+ * POST transition — Server/DC: api/2 with string comment; Cloud: api/3 with
+ * ADF comment (v2 expects strings, v3 accepts ADF). Semantic status transition:
  * resolve `toStatus` against the live workflow (name or target status,
  * case-insensitive) or use an explicit `transitionId`.
  *
@@ -164,10 +165,15 @@ export function registerJiraTransitionIssue(server: McpServer, ctx: ToolContext)
           transitionFields = args.fields;
           body.fields = args.fields;
         }
-        await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/transitions`, {
-          method: "POST",
-          body,
-        });
+        const { type } = await ctx.profile.resolve();
+        const apiVersion = type === "cloud" ? "api/3" : "api/2";
+        await ctx.client.request(
+          `${apiVersion}/issue/${encodeURIComponent(args.issueKey)}/transitions`,
+          {
+            method: "POST",
+            body,
+          },
+        );
         // Write-verify: one GET covering the status and every transition field.
         const written: Record<string, unknown> = {};
         if (matched) written.status = matched.toStatus;

@@ -144,9 +144,8 @@ export async function unassignBody(ctx: ToolContext): Promise<Record<string, unk
 }
 
 /**
- * Comment body value: plain/wiki string on Server/DC; ADF document on Cloud
- * (per project convention — Cloud v2 officially still documents strings, but
- * ADF is the forward-compatible form).
+ * Comment body value: plain/wiki string on Server/DC (api/2); ADF document on
+ * Cloud (sent to api/3 endpoints — v2 expects strings, v3 expects ADF).
  */
 export async function commentBody(ctx: ToolContext, text: string): Promise<unknown> {
   const { type } = await ctx.profile.resolve();

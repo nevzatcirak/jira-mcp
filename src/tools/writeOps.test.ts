@@ -146,12 +146,12 @@ describe("buildWorklogRequest", () => {
 });
 
 describe("remoteLinkBody", () => {
-  it("builds {object:{url,title}} and omits title when absent", () => {
+  it("builds {object:{url,title}} and defaults title to the url when absent", () => {
     expect(remoteLinkBody("https://ci.example.com/build/42", "Build 42")).toEqual({
       object: { url: "https://ci.example.com/build/42", title: "Build 42" },
     });
     expect(remoteLinkBody("https://ci.example.com/build/42")).toEqual({
-      object: { url: "https://ci.example.com/build/42" },
+      object: { url: "https://ci.example.com/build/42", title: "https://ci.example.com/build/42" },
     });
   });
 });

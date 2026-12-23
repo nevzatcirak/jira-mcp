@@ -6,8 +6,8 @@ import type { ToolContext } from "./registry.js";
 import { commentBody } from "./writeFields.js";
 
 /**
- * POST /rest/api/2/issue/{key}/comment — plain string body on Server/DC,
- * ADF document on Cloud (see writeFields.commentBody).
+ * POST comment — Server/DC: api/2 with a plain string body;
+ * Cloud: api/3 with an ADF document body (see writeFields.commentBody).
  */
 export function registerJiraAddComment(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -24,11 +24,16 @@ export function registerJiraAddComment(server: McpServer, ctx: ToolContext): voi
     },
     async (args) => {
       try {
+        const { type } = await ctx.profile.resolve();
+        const apiVersion = type === "cloud" ? "api/3" : "api/2";
         const created = asRecord(
-          await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/comment`, {
-            method: "POST",
-            body: { body: await commentBody(ctx, args.comment) },
-          }),
+          await ctx.client.request(
+            `${apiVersion}/issue/${encodeURIComponent(args.issueKey)}/comment`,
+            {
+              method: "POST",
+              body: { body: await commentBody(ctx, args.comment) },
+            },
+          ),
         );
         const body = {
           id: asString(created?.id) ?? null,

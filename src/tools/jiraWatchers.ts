@@ -8,7 +8,9 @@ import { resolveUserFieldValue } from "./writeFields.js";
 /**
  * Jira watchers ("Monitored By" field) — /rest/api/2/issue/{key}/watchers.
  * - GET    → {watchCount, isWatching, watchers: [user]}
- * - POST   → add: Server/DC body `"username"` (JSON string), Cloud body {"accountId": ...}
+ * - POST   → add: Server/DC body `"username"` (JSON string), Cloud body the
+ *            accountId as a plain JSON string (`"5b10..."`) — Jira v2/v3
+ *            watcher POST takes a bare string, not `{accountId}`
  * - DELETE → remove, same scheme difference (both via query string)
  * Add/remove return 204 (no body); the fresh watchCount is read back with GET.
  */
@@ -132,13 +134,13 @@ export function registerJiraAddWatcher(server: McpServer, ctx: ToolContext): voi
           return { content: [{ type: "text", text: JSON.stringify(body) }] };
         }
         // Server/DC expects the username as a JSON string body (e.g. "jdoe");
-        // the client JSON.stringifies, so passing the raw string is correct.
+        // Cloud expects the accountId as a JSON string body too ("5b10...").
+        // The client JSON.stringifies, so passing the raw string is correct.
         // A ?username= query param is NOT honoured by Jira Server on POST.
-        // Cloud: {"accountId": ...} in the body.
         const isCloudRef = "accountId" in ref.query;
         await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/watchers`, {
           method: "POST",
-          body: isCloudRef ? { accountId: ref.query.accountId } : args.username,
+          body: isCloudRef ? ref.identity : args.username,
         });
         const after = await fetchWatchers(ctx, args.issueKey);
         const body = {

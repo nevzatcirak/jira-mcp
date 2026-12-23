@@ -110,10 +110,12 @@ export function buildWorklogRequest(
 }
 
 /**
- * POST /rest/api/2/issue/{key}/worklog — {timeSpent (duration string, e.g.
- * "3h 30m" or decimal hours "8.05" -> "8h 3m"), started (ISO 8601, or a
- * YYYY-MM-DD date combined with startedHour), comment}; estimate adjustment
- * via query params. Response: {id, timeSpent, created}.
+ * POST worklog — Server/DC: api/2 with a string comment; Cloud: api/3 with an
+ * ADF comment (v2 expects strings, v3 accepts ADF). Body: {timeSpent (duration
+ * string, e.g. "3h 30m" or decimal hours "8.05" -> "8h 3m", accepted by v3
+ * whenever timeSpentSeconds is not sent), started (ISO 8601, or a YYYY-MM-DD
+ * date combined with startedHour), comment}; estimate adjustment via query
+ * params. Response: {id, timeSpent, created}.
  */
 export function registerJiraAddWorklog(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -167,12 +169,16 @@ export function registerJiraAddWorklog(server: McpServer, ctx: ToolContext): voi
           type,
           args.comment !== undefined ? await commentBody(ctx, args.comment) : undefined,
         );
+        const apiVersion = type === "cloud" ? "api/3" : "api/2";
         const created = asRecord(
-          await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/worklog`, {
-            method: "POST",
-            body,
-            query,
-          }),
+          await ctx.client.request(
+            `${apiVersion}/issue/${encodeURIComponent(args.issueKey)}/worklog`,
+            {
+              method: "POST",
+              body,
+              query,
+            },
+          ),
         );
         const result = {
           id: asString(created?.id) ?? null,

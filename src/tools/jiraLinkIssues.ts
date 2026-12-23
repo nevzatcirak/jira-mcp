@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { JiraMcpError, toMcpError } from "../util/errors.js";
+import { toMcpError } from "../util/errors.js";
 import type { ToolContext } from "./registry.js";
 
 /**
@@ -13,9 +13,9 @@ export function registerJiraLinkIssues(server: McpServer, ctx: ToolContext): voi
     {
       title: "Link Jira issues",
       description:
-        "Create a link between two issues (e.g. type 'Relates', 'Blocks', " +
-        "'Duplicates'). Jira's issueLink endpoint requires BOTH inwardIssue and " +
-        "outwardIssue keys plus the link type name.",
+        "Create a link between two issues. Jira's issueLink endpoint requires BOTH " +
+        "inwardIssueKey and outwardIssueKey plus the link type name — e.g. " +
+        "linkType 'Relates', inwardIssueKey 'ABC-1', outwardIssueKey 'ABC-2'.",
       inputSchema: {
         linkType: z
           .string()
@@ -24,32 +24,22 @@ export function registerJiraLinkIssues(server: McpServer, ctx: ToolContext): voi
         inwardIssueKey: z
           .string()
           .min(1)
-          .optional()
           .describe("The inward side of the link (e.g. the blocked issue for 'Blocks')"),
         outwardIssueKey: z
           .string()
           .min(1)
-          .optional()
           .describe("The outward side of the link (e.g. the blocking issue)"),
       },
     },
     async (args) => {
       try {
-        if (!args.inwardIssueKey && !args.outwardIssueKey) {
-          throw new JiraMcpError({
-            code: "INVALID_ARGUMENT",
-            message: "At least one of inwardIssueKey / outwardIssueKey must be provided",
-            hint: "Jira's issueLink endpoint actually requires BOTH issue keys; fetch the other side first.",
-          });
-        }
-        const body: Record<string, unknown> = { type: { name: args.linkType } };
-        if (args.inwardIssueKey) body.inwardIssue = { key: args.inwardIssueKey };
-        if (args.outwardIssueKey) body.outwardIssue = { key: args.outwardIssueKey };
+        const body = {
+          type: { name: args.linkType },
+          inwardIssue: { key: args.inwardIssueKey },
+          outwardIssue: { key: args.outwardIssueKey },
+        };
         await ctx.client.request("api/2/issueLink", { method: "POST", body });
-        const text =
-          args.inwardIssueKey && args.outwardIssueKey
-            ? `Linked ${args.inwardIssueKey} -> ${args.outwardIssueKey} (type: ${args.linkType})`
-            : `Created link (type: ${args.linkType}, inward: ${args.inwardIssueKey ?? "-"}, outward: ${args.outwardIssueKey ?? "-"})`;
+        const text = `Linked ${args.inwardIssueKey} -> ${args.outwardIssueKey} (type: ${args.linkType})`;
         return { content: [{ type: "text", text }] };
       } catch (err) {
         return toMcpError(err);

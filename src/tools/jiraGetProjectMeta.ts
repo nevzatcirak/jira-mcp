@@ -4,7 +4,11 @@ import { JiraMcpError, toMcpError } from "../util/errors.js";
 import { asRecord, asString, type JiraJson } from "../util/json.js";
 import type { ToolContext } from "./registry.js";
 
-const MAX_ISSUETYPES = 10; // bounds the per-issuetype field fetches on Cloud
+/** API maximum page size for createmeta issue-type / field pages. */
+const METADATA_PAGE_SIZE = 200;
+const MAX_PAGES = 100; // safety bound for pagination loops
+/** Protective cap on the serialized tool response (same budget as provider call). */
+const MAX_RESPONSE_BYTES = 200_000;
 const MAX_ALLOWED_VALUES = 20;
 
 const inputSchema = {
@@ -20,13 +24,19 @@ const inputSchema = {
     .describe("Existing issue key; on Cloud the edit metadata of this issue is used"),
 };
 
+interface ProjectMetaResult {
+  issueTypes: Record<string, unknown>[];
+  truncated: boolean;
+}
+
 /**
  * Create/edit field metadata, shrunken for LLM consumption:
- * {projectKey, issueTypes: [{id, name, requiredFields: [{key, name, schema, allowedValues(<=20)}]}]}.
+ * {projectKey, issueTypes: [{id, name, requiredFields: [{key, name, schema, allowedValues(<=20)}]}], truncated?}.
  *
  * - Server/DC: GET /rest/api/2/issue/createmeta?projectKeys=X&expand=projects.issuetypes.fields
  * - Cloud + issueKey: GET /rest/api/2/issue/{key}/editmeta (createmeta is deprecated there)
- * - Cloud + project: GET /rest/api/2/issue/createmeta/{project}/issuetypes (+ per-type field fetch, capped)
+ * - Cloud + project (and Server 404 fallback): paginated project-scoped
+ *   GET /rest/api/2/issue/createmeta/{project}/issuetypes (+ per-type field fetch)
  */
 export function registerJiraGetProjectMeta(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -50,9 +60,15 @@ export function registerJiraGetProjectMeta(server: McpServer, ctx: ToolContext):
         }
         const { type } = await ctx.profile.resolve();
         const projectKey = args.project ?? extractProjectKey(args.issueKey as string);
-        const issueTypes =
-          type === "cloud" ? await cloudIssueTypes(ctx, args, projectKey) : await serverIssueTypes(ctx, projectKey);
-        const body = { projectKey, issueTypes };
+        const result =
+          type === "cloud"
+            ? await cloudIssueTypes(ctx, args, projectKey)
+            : await serverIssueTypes(ctx, projectKey);
+        const body: Record<string, unknown> = {
+          projectKey,
+          issueTypes: result.issueTypes,
+        };
+        if (result.truncated) body.truncated = true;
         return { content: [{ type: "text", text: JSON.stringify(body) }] };
       } catch (err) {
         return toMcpError(err);
@@ -76,7 +92,7 @@ function extractProjectKey(issueKey: string): string {
 async function serverIssueTypes(
   ctx: ToolContext,
   projectKey: string,
-): Promise<Record<string, unknown>[]> {
+): Promise<ProjectMetaResult> {
   try {
     const payload = asRecord(
       await ctx.client.request("api/2/issue/createmeta", {
@@ -86,14 +102,17 @@ async function serverIssueTypes(
     const projects = Array.isArray(payload?.projects) ? payload.projects : [];
     const project = asRecord(projects[0]);
     const issuetypes = Array.isArray(project?.issuetypes) ? project.issuetypes : [];
-    return issuetypes.map((raw) => {
-      const it = asRecord(raw);
-      return {
-        id: asString(it?.id),
-        name: asString(it?.name),
-        requiredFields: requiredFieldsFromMap(asRecord(it?.fields)),
-      };
-    });
+    return {
+      issueTypes: issuetypes.map((raw) => {
+        const it = asRecord(raw);
+        return {
+          id: asString(it?.id),
+          name: asString(it?.name),
+          requiredFields: requiredFieldsFromMap(asRecord(it?.fields)),
+        };
+      }),
+      truncated: false,
+    };
   } catch (err) {
     if (err instanceof JiraMcpError && err.code === "JIRA_404") {
       // Legacy createmeta is gone on this instance — project-scoped fallback.
@@ -105,32 +124,95 @@ async function serverIssueTypes(
 
 /**
  * Project-scoped createmeta: GET /rest/api/2/issue/createmeta/{project}/issuetypes
- * (+ one field fetch per issue type, capped). Used on Cloud and as the
+ * (+ one field fetch per issue type, paginated). Used on Cloud and as the
  * Server/DC fallback when the legacy createmeta endpoint returns 404
  * (verified on Server 10.3.20: this path answers HTTP 200).
+ *
+ * All issue types are fetched (paginated, no 10-item cap) and the serialized
+ * result is bounded by MAX_RESPONSE_BYTES; when the budget is hit the response
+ * is cut and `truncated: true` is reported.
  */
 async function scopedIssueTypes(
   ctx: ToolContext,
   projectKey: string,
-): Promise<Record<string, unknown>[]> {
+): Promise<ProjectMetaResult> {
   const projectPath = `api/2/issue/createmeta/${encodeURIComponent(projectKey)}`;
-  const listPayload = asRecord(await ctx.client.request(`${projectPath}/issuetypes`));
-  const types = extractIssueTypes(listPayload).slice(0, MAX_ISSUETYPES);
-  const result: Record<string, unknown>[] = [];
+  const types = await fetchAllIssueTypes(ctx, projectPath);
+  const issueTypes: Record<string, unknown>[] = [];
+  let truncated = false;
+
   for (const raw of types) {
     const it = asRecord(raw);
     const id = asString(it?.id);
     if (!id) continue;
-    const fieldsPayload = asRecord(
-      await ctx.client.request(`${projectPath}/issuetypes/${encodeURIComponent(id)}`),
+    const fields = await fetchIssueTypeFields(
+      ctx,
+      `${projectPath}/issuetypes/${encodeURIComponent(id)}`,
     );
-    const fieldsMap = asRecord(fieldsPayload?.fields);
-    const requiredFields = fieldsMap
-      ? requiredFieldsFromMap(fieldsMap)
-      : requiredFieldsFromList(Array.isArray(fieldsPayload?.values) ? fieldsPayload.values : []);
-    result.push({ id, name: asString(it?.name), requiredFields });
+    const entry = {
+      id,
+      name: asString(it?.name),
+      requiredFields: requiredFieldsFromList(fields),
+    };
+    const bytes = Buffer.byteLength(
+      JSON.stringify({ projectKey, issueTypes: [...issueTypes, entry] }),
+      "utf8",
+    );
+    if (bytes > MAX_RESPONSE_BYTES) {
+      truncated = true;
+      break;
+    }
+    issueTypes.push(entry);
   }
-  return result;
+  return { issueTypes, truncated };
+}
+
+/** Fetch every issue type of a project, following startAt/total pagination. */
+async function fetchAllIssueTypes(
+  ctx: ToolContext,
+  projectPath: string,
+): Promise<unknown[]> {
+  const all: unknown[] = [];
+  let startAt = 0;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const payload = asRecord(
+      await ctx.client.request(`${projectPath}/issuetypes`, {
+        query: { startAt, maxResults: METADATA_PAGE_SIZE },
+      }),
+    );
+    const items = extractIssueTypes(payload);
+    all.push(...items);
+    if (items.length === 0) break;
+    const total = typeof payload?.total === "number" ? payload.total : null;
+    const hasMore = total !== null ? all.length < total : payload?.isLast === false;
+    if (!hasMore) break;
+    startAt += items.length;
+  }
+  return all;
+}
+
+/** Fetch every field of one issue type, following startAt/total pagination. */
+async function fetchIssueTypeFields(
+  ctx: ToolContext,
+  fieldsPath: string,
+): Promise<unknown[]> {
+  const all: unknown[] = [];
+  let startAt = 0;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const payload = asRecord(
+      await ctx.client.request(fieldsPath, {
+        query: { startAt, maxResults: METADATA_PAGE_SIZE },
+      }),
+    );
+    const items = extractFields(payload);
+    all.push(...items);
+    if (items.length === 0) break;
+    const total = typeof payload?.total === "number" ? payload.total : null;
+    const hasMore = total !== null ? all.length < total : payload?.isLast === false;
+    if (!hasMore) break;
+    startAt += items.length;
+  }
+  return all;
 }
 
 /** Cloud: editmeta for an issue key, or per-issue-type createmeta for a project. */
@@ -138,18 +220,21 @@ async function cloudIssueTypes(
   ctx: ToolContext,
   args: { project?: string; issueKey?: string },
   projectKey: string,
-): Promise<Record<string, unknown>[]> {
+): Promise<ProjectMetaResult> {
   if (args.issueKey) {
     const payload = asRecord(
       await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/editmeta`),
     );
-    return [
-      {
-        id: null,
-        name: "edit",
-        requiredFields: requiredFieldsFromMap(asRecord(payload?.fields)),
-      },
-    ];
+    return {
+      issueTypes: [
+        {
+          id: null,
+          name: "edit",
+          requiredFields: requiredFieldsFromMap(asRecord(payload?.fields)),
+        },
+      ],
+      truncated: false,
+    };
   }
   return await scopedIssueTypes(ctx, projectKey);
 }
@@ -162,6 +247,27 @@ function extractIssueTypes(payload: Record<string, unknown> | null): unknown[] {
   return [];
 }
 
+/**
+ * Field metadata shapes across Jira versions:
+ * - Cloud + newer Server/DC: `fields: FieldCreateMetadata[]` (array)
+ * - legacy paginated wrapper: `values: [...]`
+ * - OpenAPI alternate: `results: [...]`
+ * - legacy Server/DC expand/editmeta: `fields: { <fieldId>: {...} }` (object map)
+ */
+function extractFields(payload: Record<string, unknown> | null): unknown[] {
+  if (Array.isArray(payload?.fields)) return payload.fields;
+  if (Array.isArray(payload?.values)) return payload.values;
+  if (Array.isArray(payload?.results)) return payload.results;
+  const map = asRecord(payload?.fields);
+  if (!map) return [];
+  const out: Record<string, unknown>[] = [];
+  for (const [key, value] of Object.entries(map)) {
+    const record = asRecord(value);
+    if (record) out.push({ fieldId: key, key, ...record });
+  }
+  return out;
+}
+
 /** createmeta expand / editmeta shape: fields keyed by field id. */
 function requiredFieldsFromMap(fieldsMap: JiraJson | null): Record<string, unknown>[] {
   if (!fieldsMap) return [];
@@ -171,12 +277,13 @@ function requiredFieldsFromMap(fieldsMap: JiraJson | null): Record<string, unkno
     .filter((f): f is Record<string, unknown> => f !== null);
 }
 
-/** Newer paginated shape: FieldCreateMetaBean values[]. */
+/** Array/list shape: FieldCreateMetadata[] (fields, values or results). */
 function requiredFieldsFromList(values: unknown[]): Record<string, unknown>[] {
   return values
     .map((f) => {
       const record = asRecord(f);
-      const key = asString(record?.fieldId) ?? asString(record?.key);
+      if (!record || record.required !== true) return null;
+      const key = asString(record.fieldId) ?? asString(record.key);
       return key ? projectField(key, record) : null;
     })
     .filter((f): f is Record<string, unknown> => f !== null);

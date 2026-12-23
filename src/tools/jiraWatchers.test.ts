@@ -227,7 +227,7 @@ describe("watcher tool handlers (mocked HTTP)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("jira_add_watcher on Cloud sends {accountId} in the POST body", async () => {
+  it("jira_add_watcher on Cloud sends the accountId as a plain JSON string body", async () => {
     fetchMock
       .mockResolvedValueOnce(
         jsonBody(200, [{ name: "jdoe", accountId: "557058:abcdef0123456789abcdef12", displayName: "Jane Doe", active: true }]),
@@ -240,6 +240,8 @@ describe("watcher tool handlers (mocked HTTP)", () => {
     expect(textOf(res)).toEqual({ key: "OCT-1", watcher: "Jane Doe", added: true, watchCount: 1 });
     const [postUrl, postInit] = fetchMock.mock.calls[2] as [URL, RequestInit];
     expect(String(postUrl)).toBe("https://jira.example.com/rest/api/2/issue/OCT-1/watchers");
-    expect(JSON.parse(String(postInit.body))).toEqual({ accountId: "557058:abcdef0123456789abcdef12" });
+    // Jira Cloud v2/v3 watcher POST expects a bare JSON string, not {accountId}.
+    expect(postInit.body).toBe('"557058:abcdef0123456789abcdef12"');
+    expect(JSON.parse(String(postInit.body))).toBe("557058:abcdef0123456789abcdef12");
   });
 });
