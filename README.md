@@ -86,7 +86,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 | Tool | Purpose | Key parameters |
 |---|---|---|
-| `jira_search_issues` | JQL search returning compact issue cards | `jql`, `fields?`, `startAt?`, `maxResults?` |
+| `jira_search_issues` | JQL search returning compact issue cards | `jql`, `fields?`, `startAt?`, `nextPageToken?`, `maxResults?` |
 | `jira_get_issue` | One issue + truncated description, optional comments/worklogs | `issueKey`, `fields?`, `maxDescriptionChars?`, `includeComments?`, `includeWorklogs?` |
 | `jira_list_boards` | Agile boards, filter by project / type / name | `projectKeyOrId?`, `type?: scrum\|kanban`, `name?` |
 | `jira_get_board_backlog` | Board backlog as issue cards, optional JQL | `boardId`, `jql?`, pagination |
@@ -231,7 +231,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.3.0
+# @nevzatcirak/jira-mcp 1.3.1
 ```
 
 ---
@@ -560,13 +560,29 @@ gets its time-of-day from `startedHour` (default `07:30`):
 
 Extra fields can be merged in via `fields` (deduplicated; `*all`/`*navigable` are dropped on list endpoints).
 
-**Pagination.** All paginated tools return top-level meta:
+**Pagination (Server/DC & non-search tools).** All paginated tools return top-level meta:
 
 ```json
 { "total": 120, "startAt": 0, "maxResults": 25, "hasMore": true, "nextStartAt": 25 }
 ```
 
 Keep passing `startAt: nextStartAt` until `hasMore` is `false`.
+
+**Search pagination (Cloud vs Server/DC).** `jira_search_issues` uses two different
+pagination models depending on the deployment:
+
+- **Server/DC:** `POST /rest/api/2/search` with `startAt`/`maxResults` and a numeric
+  `total` — response `{ total, startAt, maxResults, hasMore, nextStartAt, issues }`.
+  Pass `startAt: nextStartAt` until `hasMore` is `false`.
+- **Jira Cloud:** `POST /rest/api/3/search/jql` with **token** pagination
+  (`nextPageToken`); the response has no `total`/`startAt`/`maxResults` and returns
+  `{ issues, isLast, nextPageToken, hasMore }`. Pass the returned `nextPageToken` on the
+  next call until `isLast` is `true` (`hasMore: false`; `nextPageToken: null`).
+
+This follows Atlassian **CHANGE-2046**, which retired the legacy `/rest/api/2/search` and
+`/rest/api/3/search` endpoints on Jira Cloud (HTTP 410). If an instance configured as
+Server/DC answers 410, the structured error hint tells you to set `JIRA_INSTANCE_TYPE=cloud`
+(or `auto`) so requests route to `/rest/api/3/search/jql`.
 
 **Project search.** `jira_list_projects` `query` is supported **server-side on Jira 8+** (Cloud
 and Server/DC 8+ both filter and paginate on the server, so `total` is the real match count). On
