@@ -99,9 +99,9 @@ const transitionsDone = {
 };
 
 describe("jira_batch_transition_issues — tools/list schema", () => {
-  it("registers 37 tools and exposes the batch transition schema", () => {
+  it("registers 39 tools and exposes the batch transition schema", () => {
     const { configs } = captureRegistry(makeContext(serverConfig));
-    expect(Object.keys(configs)).toHaveLength(37);
+    expect(Object.keys(configs)).toHaveLength(39);
 
     const config = configs.jira_batch_transition_issues;
     expect(config).toBeDefined();

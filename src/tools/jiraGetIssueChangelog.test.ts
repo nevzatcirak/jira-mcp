@@ -88,9 +88,9 @@ const textOf = (res: { content: [{ text: string }] }): unknown =>
   JSON.parse(res.content[0].text);
 
 describe("jira_get_issue_changelog — tools/list schema", () => {
-  it("registers 37 tools and exposes the changelog schema with defaults and cap", () => {
+  it("registers 39 tools and exposes the changelog schema with defaults and cap", () => {
     const { configs } = captureRegistry(makeContext(cloudConfig));
-    expect(Object.keys(configs)).toHaveLength(37);
+    expect(Object.keys(configs)).toHaveLength(39);
     const config = configs.jira_get_issue_changelog;
     expect(config).toBeDefined();
     expect(config?.description).toContain("changelog");

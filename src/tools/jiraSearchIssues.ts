@@ -1,10 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { mergeFields, projectIssueCards } from "../projection/issueCard.js";
-import { JiraMcpError, toMcpError } from "../util/errors.js";
-import { asRecord, type JiraJson } from "../util/json.js";
-import { tokenPageMeta } from "../util/pagination.js";
+import { toMcpError } from "../util/errors.js";
 import type { ToolContext } from "./registry.js";
+import { searchIssuesPage } from "./searchCore.js";
 
 const inputSchema = {
   jql: z
@@ -41,9 +39,6 @@ const inputSchema = {
     ),
 };
 
-const RETIRED_SEARCH_HINT =
-  "search endpoint retired on Jira Cloud (CHANGE-2046) — set JIRA_INSTANCE_TYPE=cloud or auto so the server routes to api/3/search/jql";
-
 /**
  * Server/DC: POST /rest/api/2/search with only the card fields (plus extras),
  * returning { total, startAt, maxResults, hasMore, nextStartAt, issues: [card...] }.
@@ -65,70 +60,13 @@ export function registerJiraSearchIssues(server: McpServer, ctx: ToolContext): v
     },
     async (args) => {
       try {
-        const fields = mergeFields(args.fields);
-        const { type } = await ctx.profile.resolve();
-
-        if (type === "cloud") {
-          const requestBody: Record<string, unknown> = {
-            jql: args.jql,
-            maxResults: args.maxResults,
-            fields,
-          };
-          if (args.nextPageToken) requestBody.nextPageToken = args.nextPageToken;
-
-          const payload = asRecord(
-            await ctx.client.request<JiraJson>("api/3/search/jql", {
-              method: "POST",
-              body: requestBody,
-            }),
-          );
-
-          const issues = Array.isArray(payload?.issues) ? payload.issues : [];
-          const meta = tokenPageMeta(payload, args.nextPageToken);
-
-          const cloudBody = {
-            issues: projectIssueCards(issues),
-            ...meta,
-          };
-          return { content: [{ type: "text", text: JSON.stringify(cloudBody) }] };
-        }
-
-        let raw: JiraJson;
-        try {
-          raw = await ctx.client.request<JiraJson>("api/2/search", {
-            method: "POST",
-            body: {
-              jql: args.jql,
-              startAt: args.startAt,
-              maxResults: args.maxResults,
-              fields,
-            },
-          });
-        } catch (err) {
-          if (err instanceof JiraMcpError && err.code === "JIRA_410") {
-            throw new JiraMcpError({ ...err.body, hint: RETIRED_SEARCH_HINT });
-          }
-          throw err;
-        }
-        const payload = asRecord(raw);
-
-        const issues = Array.isArray(payload?.issues) ? payload.issues : [];
-        const total = typeof payload?.total === "number" ? payload.total : issues.length;
-        const startAt = typeof payload?.startAt === "number" ? payload.startAt : args.startAt;
-        const maxResults =
-          typeof payload?.maxResults === "number" ? payload.maxResults : args.maxResults;
-        const returned = issues.length;
-        const hasMore = startAt + returned < total;
-        const nextStartAt = hasMore ? startAt + returned : null;
-
-        const body = {
-          total,
-          startAt,
-          maxResults,
-          hasMore,
-          nextStartAt,
-          issues: projectIssueCards(issues),
-        };
+        const body = await searchIssuesPage(ctx, {
+          jql: args.jql,
+          fields: args.fields,
+          startAt: args.startAt,
+          maxResults: args.maxResults,
+          nextPageToken: args.nextPageToken,
+        });
         return { content: [{ type: "text", text: JSON.stringify(body) }] };
       } catch (err) {
         return toMcpError(err);

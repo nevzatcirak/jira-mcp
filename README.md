@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (37 tools)
+## ✨ Features (39 tools)
 
 ### 🔍 Discovery
 
@@ -81,12 +81,14 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_list_watchers` | Watchers (Monitored By) of an issue: `{watchCount, watchers}` | `issueKey` |
 | `jira_list_transitions` | Available workflow transitions for an issue, with required transition fields | `issueKey` |
 | `jira_list_issue_links` | Links of an issue as compact cards `{id, type, direction, otherIssueKey}` | `issueKey` |
+| `jira_list_saved_filters` | The user's favourite/saved filters (`{count, filters}`, optional `truncated`); Cloud `api/3` / Server `api/2` | `name?`, `maxResults?` (default 25, max 100) |
 
 ### 📖 Reading
 
 | Tool | Purpose | Key parameters |
 |---|---|---|
 | `jira_search_issues` | JQL search returning compact issue cards | `jql`, `fields?`, `startAt?`, `nextPageToken?`, `maxResults?` |
+| `jira_run_saved_filter` | Run a saved filter's JQL through the same search core; result plus `filter: {id, name, jql}` | `filterId`, `startAt?`, `maxResults?`, `fields?` |
 | `jira_get_issue` | One issue + truncated description, optional comments/worklogs | `issueKey`, `fields?`, `maxDescriptionChars?`, `includeComments?`, `includeWorklogs?` |
 | `jira_get_issue_changelog` | Read-only issue history (who/when/from→to); Cloud `api/3` endpoint, Server/DC falls back to `expand=changelog` on 404 | `issueKey`, `startAt?`, `maxResults?` |
 | `jira_list_boards` | Agile boards, filter by project / type / name | `projectKeyOrId?`, `type?: scrum\|kanban`, `name?` |
@@ -260,7 +262,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.8.0
+# @nevzatcirak/jira-mcp 1.9.0
 ```
 
 ---
@@ -344,6 +346,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**v1.9.0:** new read-only `jira_list_saved_filters` (favourite filters, `api/3` Cloud / `api/2` Server/DC) and `jira_run_saved_filter` (loads a filter's JQL then reuses the shared search core from `searchCore.ts` — same cards and pagination as `jira_search_issues`).
 
 **v1.8.0:** new WRITE tool `jira_batch_transition_issues` (1–50 issues per call; sequential, per-issue results, one failure does not stop the others; reuses `jira_transition_issue`'s resolution, comment/fields and write-verify flow via `transitionOps.ts`).
 
@@ -517,6 +521,50 @@ mcp_servers:
 ```json
 { "tool": "jira_search_issues", "arguments": { "jql": "project = ABC AND status != Done ORDER BY updated DESC", "fields": ["storypoints"], "maxResults": 25 } }
 ```
+
+**2b · List favourite saved filters:**
+
+```json
+{ "tool": "jira_list_saved_filters", "arguments": { "name": "open", "maxResults": 10 } }
+```
+
+```json
+{
+  "count": 1,
+  "filters": [
+    {
+      "id": "10001",
+      "name": "My open bugs",
+      "owner": { "name": "jdoe", "accountId": "acc-1", "displayName": "John Doe" },
+      "jql": "project = ABC AND issuetype = Bug AND status != Done",
+      "favourite": true,
+      "viewUrl": "https://acme-jira.example.com/issues/?filter=10001"
+    }
+  ]
+}
+```
+
+**2c · Run a saved filter (same cards and pagination as `jira_search_issues`):**
+
+```json
+{ "tool": "jira_run_saved_filter", "arguments": { "filterId": "10001", "startAt": 0, "maxResults": 25 } }
+```
+
+```json
+{
+  "filter": { "id": "10001", "name": "My open bugs", "jql": "project = ABC AND issuetype = Bug AND status != Done" },
+  "total": 2,
+  "startAt": 0,
+  "maxResults": 25,
+  "hasMore": false,
+  "nextStartAt": null,
+  "issues": [
+    { "key": "ABC-123", "summary": "Login fails on Safari", "type": "Bug", "status": "Open", "assignee": "Jane Doe", "priority": "High", "labels": ["auth"], "parent": null, "updated": "2026-01-14" }
+  ]
+}
+```
+
+On Cloud the same call returns `filter` plus `{ issues, isLast, nextPageToken, hasMore }` instead of `total`/`startAt`/`maxResults`.
 
 **3 · Issue details with comments:**
 
@@ -729,6 +777,13 @@ unchanged `jira_add_remote_link` POST) are built in one place
 (`src/tools/remoteLinkPaths.ts`): Cloud uses `/rest/api/3/issue/{key}/remotelink[/{linkId}]`,
 Server/DC uses `/rest/api/2/issue/{key}/remotelink[/{linkId}]`.
 
+Saved-filter paths (`jira_list_saved_filters`, `jira_run_saved_filter`) are routed by
+`ctx.profile.resolve()`: Cloud uses `/rest/api/3/filter/favourite` and
+`/rest/api/3/filter/{id}`; Server/DC uses `/rest/api/2/filter/favourite` and
+`/rest/api/2/filter/{id}`. `jira_run_saved_filter` passes the filter's JQL to the shared
+search core (`src/tools/searchCore.ts`), so it follows the same Cloud `api/3/search/jql`
+token pagination / Server `api/2/search` offset pagination as `jira_search_issues`.
+
 **Search pagination (Cloud vs Server/DC).** `jira_search_issues` uses two different
 pagination models depending on the deployment:
 
@@ -756,6 +811,7 @@ back to the plain `/project` endpoint and filters key/name client-side (case-ins
 - Comments / worklog bodies in `jira_get_issue`: 500 chars each, capped at 1000 items
 - Worklog comments in `jira_list_worklogs`: 300 chars
 - Remote link title/url/globalId/relationship/application in `jira_list_remote_links`: 200 chars
+- Saved filter description/viewUrl in `jira_list_saved_filters`: 200 chars
 - Every truncated item reports `{ "truncated": true, "totalLength": 4211 }`
 - `maxResults` is hard-capped at 100 on every list tool
 
@@ -800,7 +856,7 @@ npm run benchmark    # payload-size benchmark (needs a live Jira)
 | `JIRA_E2E_ISSUE_TYPE` | Optional issue type for the write scenario (default: `Task`) |
 
 **Cloud smoke test (read-only):** `npm run smoke:cloud` starts the real MCP server over
-stdio and exercises the Jira Cloud read paths on a live site (37 tools expected; no write
+stdio and exercises the Jira Cloud read paths on a live site (39 tools expected; no write
 calls). Requires `JIRA_BASE_URL`, `JIRA_API_TOKEN`, `JIRA_EMAIL`; exits 0 with `SKIPPED`
 when they are missing or the target is Server/DC. See
 [docs/CLOUD-SMOKE.md](docs/CLOUD-SMOKE.md) for setup, examples and the runbook.

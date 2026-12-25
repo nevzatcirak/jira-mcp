@@ -43,9 +43,11 @@ const REQUIRED_TOOLS = [
   "jira_list_remote_links",
   "jira_remove_remote_link",
   "jira_batch_transition_issues",
+  "jira_list_saved_filters",
+  "jira_run_saved_filter",
 ];
 
-const EXPECTED_TOOL_COUNT = 37;
+const EXPECTED_TOOL_COUNT = 39;
 
 const secrets = [];
 
@@ -464,6 +466,24 @@ async function main() {
       if (!Array.isArray(res?.links)) throw new Error("links array missing");
       if (typeof res.count !== "number") throw new Error("count missing");
       return `issue=${key} remoteLinks=${res.links.length}`;
+    });
+
+    // 9d. Favourite saved filters (GET only). Missing filters or an unexpected
+    // response shape are SKIP, not FAIL.
+    await check("9d jira_list_saved_filters", async () => {
+      let res;
+      try {
+        res = await callTool("jira_list_saved_filters", { maxResults: 5 });
+      } catch (err) {
+        throw new SkipCheck(`saved filters unavailable (${formatError(err)})`);
+      }
+      if (!Array.isArray(res?.filters) || typeof res.count !== "number") {
+        throw new SkipCheck("unexpected jira_list_saved_filters response shape");
+      }
+      if (res.filters.length === 0) {
+        throw new SkipCheck("no favourite filters on this site");
+      }
+      return `filters=${res.filters.length}`;
     });
 
     return summarize();

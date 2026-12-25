@@ -10,7 +10,7 @@ request. It is **not** part of the published npm package (`files` only ships `di
 
 | Step | Tool call | What it verifies |
 |---|---|---|
-| 0 | `tools/list` | Server starts; exactly 37 tools; required read-only tool names exist |
+| 0 | `tools/list` | Server starts; exactly 39 tools; required read-only tool names exist |
 | 1a | `jira_get_server_info` | Deployment is `cloud` (otherwise the run skips with exit 0) |
 | 1b | `jira_get_myself` | Cloud Basic auth works |
 | 2 | `jira_list_projects` (max 2) + `query` filter | v3 project search path |
@@ -26,6 +26,7 @@ request. It is **not** part of the published npm package (`files` only ships `di
 | 9a | `jira_list_issue_links` | Link read path returns `links` array |
 | 9b | `jira_list_watchers` | Watcher read path returns `watchCount` + `watchers` array |
 | 9c | `jira_list_remote_links` | Remote-link read path (Cloud `api/3`) returns `count` + `links` array; SKIP if no issue |
+| 9d | `jira_list_saved_filters` (max 5) | Favourite saved filters read path (Cloud `api/3` / Server `api/2`) returns `count` + `filters` array; SKIP when there are no favourite filters or the response shape is unexpected |
 
 ## Creating a Jira Cloud trial
 
@@ -88,7 +89,7 @@ skip), `1` when any check FAILs.
 ## Expected output (abbreviated)
 
 ```text
-PASS 0 tools/list - 37 tools, required read-only tool names present
+PASS 0 tools/list - 39 tools, required read-only tool names present
 PASS 1a jira_get_server_info - deploymentType=cloud
 PASS 1b jira_get_myself - auth OK (active=true)
 PASS 2 jira_list_projects - projects=DEMO query=DEMO matched=true
@@ -104,7 +105,8 @@ PASS 8 jira_list_transitions - issue=DEMO-12 transitions=4 withRequiredFields=1
 PASS 9a jira_list_issue_links - issue=DEMO-12 links=1
 PASS 9b jira_list_watchers - issue=DEMO-12 watchers=1 watchCount=1
 PASS 9c jira_list_remote_links - issue=DEMO-12 remoteLinks=1
-Summary: 16 passed, 0 failed, 0 skipped
+PASS 9d jira_list_saved_filters - filters=2
+Summary: 17 passed, 0 failed, 0 skipped
 ```
 
 Output contains only non-secret values (deployment type, project key, board/sprint/issue
@@ -118,6 +120,9 @@ keys and counts).
 - **No ADF content sample (step 5)**: `jira_get_issue` read succeeded but the sampled
   issues had no description/comments/worklogs; add a description to an issue and rerun.
 - **Kanban backlog (step 6c)**: `BACKLOG_NOT_AVAILABLE` is expected for Kanban boards.
+- **No favourite filters / unexpected shape (step 9d)**: `jira_list_saved_filters`
+  returned no favourite filters (or an unexpected response/permission error); not a
+  failure — favourite a filter in Jira and rerun for coverage.
 
 ## What to inspect on FAIL
 
@@ -132,7 +137,7 @@ agile migration):
 | **A4** — v3 project meta `fields`-array | 3 | `src/tools/jiraGetProjectMeta.ts`; a 404/empty fallback or missing `issueTypes` points here |
 | **A5** — link issues both sides (read side) | 9a | `src/tools/jiraIssueLinkTools.ts`; write side (`jira_link_issues`) is **not covered** |
 | v1.4.0 enhanced agile reads | 6b, 6c, 7b | `src/agile/agileClient.ts` (`requestIssueListPage` / `ENHANCED_ISSUE_LIST_BASE`), board/sprint tool handlers; expect Cloud token metadata and `/rest/software/1.0` routing, 404/410 means routing/feature-flag mismatch |
-| Supporting Cloud parity GETs | 2, 6a, 7a, 8, 9b, 9c | `src/tools/jiraListProjects.ts`, `jiraListBoards.ts`, `jiraListSprints.ts`, `jiraListTransitions.ts`, `jiraWatchers.ts`, `src/tools/jiraRemoteLinkTools.ts` (`api/3` remote links) |
+| Supporting Cloud parity GETs | 2, 6a, 7a, 8, 9b, 9c, 9d | `src/tools/jiraListProjects.ts`, `jiraListBoards.ts`, `jiraListSprints.ts`, `jiraListTransitions.ts`, `jiraWatchers.ts`, `src/tools/jiraRemoteLinkTools.ts` (`api/3` remote links), `src/tools/jiraSavedFilterTools.ts` (`api/3` favourite filters) |
 
 FAIL rows print the structured tool error code + redacted message (for example `JIRA_404`,
 `JIRA_410`, `JIRA_400`, `CONFIG_MISSING`). A `JIRA_404`/`JIRA_410` on board/backlog/sprint
@@ -146,6 +151,7 @@ This harness is read-only. The following Cloud write fixes are deliberately out 
 - `jira_add_remote_link` — title default handling
 - `jira_remove_remote_link` — DELETE write path (destructive; never called by the read-only harness)
 - `jira_batch_transition_issues` — WRITE batch transition path; never called by the read-only harness
+- `jira_run_saved_filter` — read-only, but deliberately not in the smoke harness because results/permissions depend on live filter data; `jira_list_saved_filters` (step 9d) covers the filter API read path instead
 - `jira_link_issues` — requires both sides (inward + outward)
 - `jira_add_comment` / `jira_add_worklog` — Cloud ADF write bodies
 - `jira_transition_issue` — transition `fields` payload

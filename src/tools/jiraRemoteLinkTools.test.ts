@@ -99,9 +99,9 @@ const textOf = (res: { content: [{ text: string }] }): unknown =>
   JSON.parse(res.content[0].text);
 
 describe("remote link tools — tools/list schema", () => {
-  it("registers 37 tools and exposes both remote link schemas", () => {
+  it("registers 39 tools and exposes both remote link schemas", () => {
     const { configs } = captureRegistry(makeContext(cloudConfig));
-    expect(Object.keys(configs)).toHaveLength(37);
+    expect(Object.keys(configs)).toHaveLength(39);
 
     const list = configs.jira_list_remote_links;
     expect(list).toBeDefined();

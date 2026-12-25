@@ -30,6 +30,10 @@ import { registerJiraListTransitions } from "./jiraListTransitions.js";
 import { registerJiraListWorklogs } from "./jiraListWorklogs.js";
 import { registerJiraMoveIssuesToSprint } from "./jiraMoveIssuesToSprint.js";
 import { registerJiraSearchIssues } from "./jiraSearchIssues.js";
+import {
+  registerJiraListSavedFilters,
+  registerJiraRunSavedFilter,
+} from "./jiraSavedFilterTools.js";
 import { registerJiraTransitionIssue } from "./jiraTransitionIssue.js";
 import { registerJiraBatchTransitionIssues } from "./jiraBatchTransitionIssues.js";
 import { registerJiraUpdateIssue } from "./jiraUpdateIssue.js";
@@ -53,6 +57,8 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraSearchIssues(server, ctx);
   registerJiraGetIssue(server, ctx);
   registerJiraGetIssueChangelog(server, ctx);
+  registerJiraListSavedFilters(server, ctx);
+  registerJiraRunSavedFilter(server, ctx);
   registerJiraListBoards(server, ctx);
   registerJiraGetBoardBacklog(server, ctx);
   registerJiraGetBoardIssues(server, ctx);
