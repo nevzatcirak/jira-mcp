@@ -727,6 +727,10 @@ Releases are published to npm **automatically by CI** — never publish manually
 - **Package name check:** `package.json` `name` must be exactly
   `@nevzatcirak/jira-mcp` — prevents accidentally publishing the wrong package.
 
+If the `package.json` version is already published on npm, the publish step is skipped
+and the workflow still finishes green (so re-pushing the same tag is harmless). Publishing
+a new release requires a version bump and a matching new tag.
+
 > 📌 **Scoped package note:** `@nevzatcirak/jira-mcp` is a scoped package, so
 > `npm publish --access public` is **mandatory** (scoped packages default to
 > restricted, which requires a paid plan).

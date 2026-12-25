@@ -63,7 +63,27 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check whether version is already published
+        id: already_published
+        shell: bash
+        run: |
+          PKG_NAME="$(npm pkg get name --workspaces=false | tr -d '"')"
+          PKG_VERSION="$(npm pkg get version --workspaces=false | tr -d '"')"
+          SPEC="${PKG_NAME}@${PKG_VERSION}"
+          EXISTS="false"
+          if npm view "${SPEC}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            EXISTS="true"
+          fi
+          echo "exists=${EXISTS}" >> "${GITHUB_OUTPUT}"
+          if [ "${EXISTS}" = "true" ]; then
+            echo "::notice::${SPEC} is already published on npm - skipping npm publish."
+            echo "### Skipped publish: \`${SPEC}\` is already published on npm." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "::notice::${SPEC} is not published on npm (or registry check failed) - proceeding with publish."
+          fi
+
       - name: Publish to npm
+        if: steps.already_published.outputs.exists != 'true'
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
