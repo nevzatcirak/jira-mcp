@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (36 tools)
+## ✨ Features (37 tools)
 
 ### 🔍 Discovery
 
@@ -102,6 +102,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_create_issue` | Create an issue; returns `{key, id, url}` | `project`, `issueType`, `summary`, `description?`, `assignee?`, `priority?`, `labels?`, `parentKey?`, `originalEstimate?`, `remainingEstimate?`, `customFields?` |
 | `jira_update_issue` | Partial update — only provided fields change | `issueKey` + any create field, including `customFields?` |
 | `jira_transition_issue` | Semantic move: by target status **or** transition id | `issueKey`, `toStatus?` / `transitionId?`, `comment?` |
+| `jira_batch_transition_issues` | WRITE — transition 1–50 issues in one call; per-issue results, one failure does not stop the rest | `issueKeys[1..50]`, `toStatus?` / `transitionId?`, `comment?`, `fields?` |
 | `jira_assign_issue` | Assign a user, or unassign with `"-none-"` | `issueKey`, `assignee` |
 | `jira_add_comment` | Add a comment (wiki string on Server/DC, ADF on Cloud — automatic) | `issueKey`, `comment` |
 | `jira_add_watcher` | Add a watcher (Monitored By) to an issue | `issueKey`, `username` |
@@ -188,7 +189,8 @@ field set is instance-specific; depth/size are bounded, nothing is validated cli
   "fields": { "timetracking": { "originalEstimate": "3d" } } } }
 ```
 
-**Write-verify.** `jira_update_issue` and `jira_transition_issue` read the written fields back
+**Write-verify.** `jira_update_issue`, `jira_transition_issue` and `jira_batch_transition_issues`
+(each issue) read the written fields back
 with one extra GET and return a `verified` block — one entry per written field:
 
 ```json
@@ -258,7 +260,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.7.0
+# @nevzatcirak/jira-mcp 1.8.0
 ```
 
 ---
@@ -342,6 +344,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**v1.8.0:** new WRITE tool `jira_batch_transition_issues` (1–50 issues per call; sequential, per-issue results, one failure does not stop the others; reuses `jira_transition_issue`'s resolution, comment/fields and write-verify flow via `transitionOps.ts`).
 
 **v1.7.0:** new `jira_list_remote_links` (read-only) and `jira_remove_remote_link` (IRREVERSIBLE delete) tools. Remote-link paths are built in one place: Cloud uses `api/3`, Server/DC uses `api/2`; `jira_add_remote_link` keeps its existing `api/2` POST path.
 
@@ -610,6 +614,33 @@ Returns `{ "removed": true, "issueKey": "ABC-123", "linkId": "10001" }`.
 { "tool": "jira_transition_issue", "arguments": { "issueKey": "ABC-123", "toStatus": "Done", "comment": "Verified on staging" } }
 ```
 
+**7b · Batch transition issues (WRITE — duplicates removed, failures reported per issue):**
+
+```json
+{ "tool": "jira_batch_transition_issues", "arguments": { "issueKeys": ["ABC-123", "ABC-124", "ABC-125"], "toStatus": "Done", "comment": "Verified on staging" } }
+```
+
+```json
+{
+  "total": 3,
+  "succeeded": 2,
+  "failed": 1,
+  "results": [
+    {
+      "issueKey": "ABC-123",
+      "ok": true,
+      "status": "Done",
+      "verified": [{ "key": "status", "requested": "Done", "applied": true }]
+    },
+    {
+      "issueKey": "ABC-124",
+      "ok": false,
+      "error": { "code": "JIRA_404", "message": "Jira HTTP 404: Issue does not exist" }
+    }
+  ]
+}
+```
+
 **8 · Move issues into a sprint:**
 
 ```json
@@ -769,7 +800,7 @@ npm run benchmark    # payload-size benchmark (needs a live Jira)
 | `JIRA_E2E_ISSUE_TYPE` | Optional issue type for the write scenario (default: `Task`) |
 
 **Cloud smoke test (read-only):** `npm run smoke:cloud` starts the real MCP server over
-stdio and exercises the Jira Cloud read paths on a live site (36 tools expected; no write
+stdio and exercises the Jira Cloud read paths on a live site (37 tools expected; no write
 calls). Requires `JIRA_BASE_URL`, `JIRA_API_TOKEN`, `JIRA_EMAIL`; exits 0 with `SKIPPED`
 when they are missing or the target is Server/DC. See
 [docs/CLOUD-SMOKE.md](docs/CLOUD-SMOKE.md) for setup, examples and the runbook.

@@ -76,9 +76,9 @@ const EPIC_NAME_FIELD = "custom" + "field_10008";
 const EPIC_LINK_FIELD = "custom" + "field_10006";
 
 describe("customFields — tool schema and tool count", () => {
-  it("keeps 36 tools and exposes customFields on create and update", () => {
+  it("keeps 37 tools and exposes customFields on create and update", () => {
     const { configs } = captureToolRegistry(makeContext());
-    expect(Object.keys(configs)).toHaveLength(36);
+    expect(Object.keys(configs)).toHaveLength(37);
 
     for (const name of ["jira_create_issue", "jira_update_issue"]) {
       const config = configs[name];

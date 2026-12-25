@@ -93,6 +93,23 @@ export function buildJiraHttpError(status: number, body: unknown): JiraMcpError 
 }
 
 /**
+ * Normalize any thrown error into the structured error body shared by
+ * `toMcpError` and per-item batch results.
+ */
+export function toErrorBody(err: unknown): StructuredErrorBody {
+  if (err instanceof JiraMcpError) {
+    return err.body;
+  }
+  if (err instanceof Error && err.name === "AbortError") {
+    return { code: "JIRA_TIMEOUT", message: "Jira request timed out after 30000 ms" };
+  }
+  if (err instanceof Error) {
+    return { code: "JIRA_NETWORK", message: err.message };
+  }
+  return { code: "JIRA_INTERNAL", message: "Unknown error" };
+}
+
+/**
  * Convert any thrown error into an MCP tool result with `isError: true` and a
  * structured JSON payload. Used in every tool's catch block.
  */
@@ -100,16 +117,7 @@ export function toMcpError(err: unknown): {
   content: Array<{ type: "text"; text: string }>;
   isError: true;
 } {
-  let body: StructuredErrorBody;
-  if (err instanceof JiraMcpError) {
-    body = err.body;
-  } else if (err instanceof Error && err.name === "AbortError") {
-    body = { code: "JIRA_TIMEOUT", message: "Jira request timed out after 30000 ms" };
-  } else if (err instanceof Error) {
-    body = { code: "JIRA_NETWORK", message: err.message };
-  } else {
-    body = { code: "JIRA_INTERNAL", message: "Unknown error" };
-  }
+  const body = toErrorBody(err);
   return {
     content: [{ type: "text", text: JSON.stringify({ error: body }) }],
     isError: true,

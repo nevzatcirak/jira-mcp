@@ -10,7 +10,7 @@ request. It is **not** part of the published npm package (`files` only ships `di
 
 | Step | Tool call | What it verifies |
 |---|---|---|
-| 0 | `tools/list` | Server starts; exactly 36 tools; required read-only tool names exist |
+| 0 | `tools/list` | Server starts; exactly 37 tools; required read-only tool names exist |
 | 1a | `jira_get_server_info` | Deployment is `cloud` (otherwise the run skips with exit 0) |
 | 1b | `jira_get_myself` | Cloud Basic auth works |
 | 2 | `jira_list_projects` (max 2) + `query` filter | v3 project search path |
@@ -88,7 +88,7 @@ skip), `1` when any check FAILs.
 ## Expected output (abbreviated)
 
 ```text
-PASS 0 tools/list - 36 tools, required read-only tool names present
+PASS 0 tools/list - 37 tools, required read-only tool names present
 PASS 1a jira_get_server_info - deploymentType=cloud
 PASS 1b jira_get_myself - auth OK (active=true)
 PASS 2 jira_list_projects - projects=DEMO query=DEMO matched=true
@@ -145,6 +145,7 @@ This harness is read-only. The following Cloud write fixes are deliberately out 
 - watcher add/remove (`jira_add_watcher` / `jira_remove_watcher`) — POST/DELETE plain body
 - `jira_add_remote_link` — title default handling
 - `jira_remove_remote_link` — DELETE write path (destructive; never called by the read-only harness)
+- `jira_batch_transition_issues` — WRITE batch transition path; never called by the read-only harness
 - `jira_link_issues` — requires both sides (inward + outward)
 - `jira_add_comment` / `jira_add_worklog` — Cloud ADF write bodies
 - `jira_transition_issue` — transition `fields` payload

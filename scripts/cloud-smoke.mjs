@@ -42,9 +42,10 @@ const REQUIRED_TOOLS = [
   "jira_list_watchers",
   "jira_list_remote_links",
   "jira_remove_remote_link",
+  "jira_batch_transition_issues",
 ];
 
-const EXPECTED_TOOL_COUNT = 36;
+const EXPECTED_TOOL_COUNT = 37;
 
 const secrets = [];
 
