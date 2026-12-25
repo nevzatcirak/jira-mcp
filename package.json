@@ -47,6 +47,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "check:org": "node scripts/check-org.mjs",
+    "smoke:cloud": "node scripts/cloud-smoke.mjs",
     "benchmark": "tsc -p tsconfig.benchmark.json && node dist-benchmark/benchmark/search-size.js"
   },
   "dependencies": {

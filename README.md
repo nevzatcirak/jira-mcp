@@ -696,6 +696,12 @@ npm run benchmark    # payload-size benchmark (needs a live Jira)
 | `JIRA_E2E_PROJECT` | Project key for the write scenario (issues are created **and deleted**) |
 | `JIRA_E2E_ISSUE_TYPE` | Optional issue type for the write scenario (default: `Task`) |
 
+**Cloud smoke test (read-only):** `npm run smoke:cloud` starts the real MCP server over
+stdio and exercises the Jira Cloud read paths on a live site (33 tools expected; no write
+calls). Requires `JIRA_BASE_URL`, `JIRA_API_TOKEN`, `JIRA_EMAIL`; exits 0 with `SKIPPED`
+when they are missing or the target is Server/DC. See
+[docs/CLOUD-SMOKE.md](docs/CLOUD-SMOKE.md) for setup, examples and the runbook.
+
 ---
 
 ## 🚀 Publishing
