@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (33 tools)
+## ✨ Features (34 tools)
 
 ### 🔍 Discovery
 
@@ -88,6 +88,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 |---|---|---|
 | `jira_search_issues` | JQL search returning compact issue cards | `jql`, `fields?`, `startAt?`, `nextPageToken?`, `maxResults?` |
 | `jira_get_issue` | One issue + truncated description, optional comments/worklogs | `issueKey`, `fields?`, `maxDescriptionChars?`, `includeComments?`, `includeWorklogs?` |
+| `jira_get_issue_changelog` | Read-only issue history (who/when/from→to); Cloud `api/3` endpoint, Server/DC falls back to `expand=changelog` on 404 | `issueKey`, `startAt?`, `maxResults?` |
 | `jira_list_boards` | Agile boards, filter by project / type / name | `projectKeyOrId?`, `type?: scrum\|kanban`, `name?` |
 | `jira_get_board_backlog` | Board backlog as issue cards, optional JQL | `boardId`, `jql?`, `startAt?`, `nextPageToken?`, `maxResults?` |
 | `jira_list_sprints` | Sprints of a board, filter by state | `boardId`, `state?: future,active,closed` |
@@ -255,7 +256,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.5.0
+# @nevzatcirak/jira-mcp 1.6.0
 ```
 
 ---
@@ -339,6 +340,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**v1.6.0:** new read-only `jira_get_issue_changelog` tool (Cloud `api/3` changelog endpoint, Server/DC `api/2` endpoint with `expand=changelog` 404 fallback; paginated, truncated values, `source`/`truncated` metadata).
 
 **v1.5.0:** `jira_create_issue` / `jira_update_issue` accept raw `customFields` maps (for example Epic Name / Epic Link) with reserved-key protection and write-verify coverage.
 
@@ -511,6 +514,34 @@ mcp_servers:
 
 ```json
 { "tool": "jira_get_issue", "arguments": { "issueKey": "ABC-123", "includeComments": true } }
+```
+
+**3b · Issue changelog (who changed what, when):**
+
+```json
+{ "tool": "jira_get_issue_changelog", "arguments": { "issueKey": "ABC-123", "maxResults": 10 } }
+```
+
+```json
+{
+  "issueKey": "ABC-123",
+  "source": "changelog-endpoint",
+  "total": 12,
+  "startAt": 0,
+  "maxResults": 10,
+  "hasMore": true,
+  "nextStartAt": 10,
+  "histories": [
+    {
+      "id": "101",
+      "created": "2026-01-14T10:33:00.000+0000",
+      "author": { "accountId": "acc-1", "displayName": "Ada Lovelace" },
+      "items": [
+        { "field": "status", "fieldType": "jira", "from": "1", "fromString": "Open", "to": "2", "toString": "Done" }
+      ]
+    }
+  ]
+}
 ```
 
 **4 · Log work:**
@@ -697,7 +728,7 @@ npm run benchmark    # payload-size benchmark (needs a live Jira)
 | `JIRA_E2E_ISSUE_TYPE` | Optional issue type for the write scenario (default: `Task`) |
 
 **Cloud smoke test (read-only):** `npm run smoke:cloud` starts the real MCP server over
-stdio and exercises the Jira Cloud read paths on a live site (33 tools expected; no write
+stdio and exercises the Jira Cloud read paths on a live site (34 tools expected; no write
 calls). Requires `JIRA_BASE_URL`, `JIRA_API_TOKEN`, `JIRA_EMAIL`; exits 0 with `SKIPPED`
 when they are missing or the target is Server/DC. See
 [docs/CLOUD-SMOKE.md](docs/CLOUD-SMOKE.md) for setup, examples and the runbook.

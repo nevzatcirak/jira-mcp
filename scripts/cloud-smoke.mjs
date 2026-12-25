@@ -27,6 +27,7 @@ const REQUIRED_ENV = ["JIRA_BASE_URL", "JIRA_API_TOKEN", "JIRA_EMAIL"];
 const REQUIRED_TOOLS = [
   "jira_get_server_info",
   "jira_get_myself",
+  "jira_get_issue_changelog",
   "jira_list_projects",
   "jira_get_project_meta",
   "jira_search_issues",
@@ -41,7 +42,7 @@ const REQUIRED_TOOLS = [
   "jira_list_watchers",
 ];
 
-const EXPECTED_TOOL_COUNT = 33;
+const EXPECTED_TOOL_COUNT = 34;
 
 const secrets = [];
 

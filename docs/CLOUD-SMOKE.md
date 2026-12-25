@@ -10,7 +10,7 @@ request. It is **not** part of the published npm package (`files` only ships `di
 
 | Step | Tool call | What it verifies |
 |---|---|---|
-| 0 | `tools/list` | Server starts; exactly 33 tools; required read-only tool names exist |
+| 0 | `tools/list` | Server starts; exactly 34 tools; required read-only tool names exist |
 | 1a | `jira_get_server_info` | Deployment is `cloud` (otherwise the run skips with exit 0) |
 | 1b | `jira_get_myself` | Cloud Basic auth works |
 | 2 | `jira_list_projects` (max 2) + `query` filter | v3 project search path |
@@ -87,7 +87,7 @@ skip), `1` when any check FAILs.
 ## Expected output (abbreviated)
 
 ```text
-PASS 0 tools/list - 33 tools, required read-only tool names present
+PASS 0 tools/list - 34 tools, required read-only tool names present
 PASS 1a jira_get_server_info - deploymentType=cloud
 PASS 1b jira_get_myself - auth OK (active=true)
 PASS 2 jira_list_projects - projects=DEMO query=DEMO matched=true

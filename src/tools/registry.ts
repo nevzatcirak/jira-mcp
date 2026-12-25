@@ -15,6 +15,7 @@ import { registerJiraDeleteAttachment, registerJiraDeleteComment, registerJiraDe
 import { registerJiraGetBoardBacklog } from "./jiraGetBoardBacklog.js";
 import { registerJiraGetBoardIssues } from "./jiraGetBoardIssues.js";
 import { registerJiraGetIssue } from "./jiraGetIssue.js";
+import { registerJiraGetIssueChangelog } from "./jiraGetIssueChangelog.js";
 import { registerJiraGetMyself } from "./jiraGetMyself.js";
 import { registerJiraGetProjectMeta } from "./jiraGetProjectMeta.js";
 import { registerJiraGetServerInfo } from "./jiraGetServerInfo.js";
@@ -49,6 +50,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraGetMyself(server, ctx);
   registerJiraSearchIssues(server, ctx);
   registerJiraGetIssue(server, ctx);
+  registerJiraGetIssueChangelog(server, ctx);
   registerJiraListBoards(server, ctx);
   registerJiraGetBoardBacklog(server, ctx);
   registerJiraGetBoardIssues(server, ctx);
