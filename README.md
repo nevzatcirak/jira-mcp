@@ -67,7 +67,7 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 ---
 
-## ✨ Features (34 tools)
+## ✨ Features (36 tools)
 
 ### 🔍 Discovery
 
@@ -212,6 +212,8 @@ screen differences, permission schemes) — check the note instead of assuming s
 | `jira_delete_comment` | ⚠️ IRREVERSIBLE — delete a comment | `issueKey`, `commentId` |
 | `jira_delete_attachment` | ⚠️ IRREVERSIBLE — delete an attachment | `attachmentId` |
 | `jira_add_remote_link` | Attach an external URL to an issue | `issueKey`, `url`, `title?` |
+| `jira_list_remote_links` | List an issue's remote links (external URLs) | `issueKey` |
+| `jira_remove_remote_link` | ⚠️ IRREVERSIBLE — delete a remote link by id | `issueKey`, `linkId` |
 | `jira_add_attachment` | Upload a local file (max 10 MB) | `issueKey`, `filePath`, `fileName?` |
 
 ### 🏃 Sprint
@@ -256,7 +258,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.6.0
+# @nevzatcirak/jira-mcp 1.7.0
 ```
 
 ---
@@ -340,6 +342,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**v1.7.0:** new `jira_list_remote_links` (read-only) and `jira_remove_remote_link` (IRREVERSIBLE delete) tools. Remote-link paths are built in one place: Cloud uses `api/3`, Server/DC uses `api/2`; `jira_add_remote_link` keeps its existing `api/2` POST path.
 
 **v1.6.0:** new read-only `jira_get_issue_changelog` tool (Cloud `api/3` changelog endpoint, Server/DC `api/2` endpoint with `expand=changelog` 404 fallback; paginated, truncated values, `source`/`truncated` metadata).
 
@@ -569,6 +573,37 @@ gets its time-of-day from `startedHour` (default `07:30`):
 { "tool": "jira_add_remote_link", "arguments": { "issueKey": "ABC-123", "url": "https://design.example.com/spec-7", "title": "Design spec" } }
 ```
 
+**6b · List remote links:**
+
+```json
+{ "tool": "jira_list_remote_links", "arguments": { "issueKey": "ABC-123" } }
+```
+
+```json
+{
+  "issueKey": "ABC-123",
+  "count": 1,
+  "links": [
+    {
+      "id": "10001",
+      "title": "Design spec",
+      "url": "https://design.example.com/spec-7",
+      "globalId": "app-1:resource-7",
+      "relationship": "tests",
+      "application": "Example App"
+    }
+  ]
+}
+```
+
+**6c · Remove a remote link (IRREVERSIBLE — call only after user confirmation):**
+
+```json
+{ "tool": "jira_remove_remote_link", "arguments": { "issueKey": "ABC-123", "linkId": "10001" } }
+```
+
+Returns `{ "removed": true, "issueKey": "ABC-123", "linkId": "10001" }`.
+
 **7 · Semantic transition (no transition IDs needed):**
 
 ```json
@@ -658,6 +693,11 @@ Issue-list reads are routed per deployment type in one central place (`AgileClie
 Atlassian CHANGE 3193 retires the 8 legacy Agile issue-list GET endpoints on
 **30 January 2027**.
 
+Remote-link paths (`jira_list_remote_links`, `jira_remove_remote_link`, plus the
+unchanged `jira_add_remote_link` POST) are built in one place
+(`src/tools/remoteLinkPaths.ts`): Cloud uses `/rest/api/3/issue/{key}/remotelink[/{linkId}]`,
+Server/DC uses `/rest/api/2/issue/{key}/remotelink[/{linkId}]`.
+
 **Search pagination (Cloud vs Server/DC).** `jira_search_issues` uses two different
 pagination models depending on the deployment:
 
@@ -684,6 +724,7 @@ back to the plain `/project` endpoint and filters key/name client-side (case-ins
 - Issue descriptions: capped by `maxDescriptionChars` (default 500, max 20000)
 - Comments / worklog bodies in `jira_get_issue`: 500 chars each, capped at 1000 items
 - Worklog comments in `jira_list_worklogs`: 300 chars
+- Remote link title/url/globalId/relationship/application in `jira_list_remote_links`: 200 chars
 - Every truncated item reports `{ "truncated": true, "totalLength": 4211 }`
 - `maxResults` is hard-capped at 100 on every list tool
 
@@ -728,7 +769,7 @@ npm run benchmark    # payload-size benchmark (needs a live Jira)
 | `JIRA_E2E_ISSUE_TYPE` | Optional issue type for the write scenario (default: `Task`) |
 
 **Cloud smoke test (read-only):** `npm run smoke:cloud` starts the real MCP server over
-stdio and exercises the Jira Cloud read paths on a live site (34 tools expected; no write
+stdio and exercises the Jira Cloud read paths on a live site (36 tools expected; no write
 calls). Requires `JIRA_BASE_URL`, `JIRA_API_TOKEN`, `JIRA_EMAIL`; exits 0 with `SKIPPED`
 when they are missing or the target is Server/DC. See
 [docs/CLOUD-SMOKE.md](docs/CLOUD-SMOKE.md) for setup, examples and the runbook.

@@ -12,6 +12,7 @@ import { registerJiraAssignIssue } from "./jiraAssignIssue.js";
 import { registerJiraCreateIssue } from "./jiraCreateIssue.js";
 import { registerJiraFindUser } from "./jiraFindUser.js";
 import { registerJiraDeleteAttachment, registerJiraDeleteComment, registerJiraDeleteWorklog } from "./jiraDeleteTools.js";
+import { registerJiraListRemoteLinks, registerJiraRemoveRemoteLink } from "./jiraRemoteLinkTools.js";
 import { registerJiraGetBoardBacklog } from "./jiraGetBoardBacklog.js";
 import { registerJiraGetBoardIssues } from "./jiraGetBoardIssues.js";
 import { registerJiraGetIssue } from "./jiraGetIssue.js";
@@ -62,6 +63,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraListProjects(server, ctx);
   registerJiraGetProjectMeta(server, ctx);
   registerJiraListIssueLinks(server, ctx);
+  registerJiraListRemoteLinks(server, ctx);
   // Write tools
   registerJiraCreateIssue(server, ctx);
   registerJiraUpdateIssue(server, ctx);
@@ -81,6 +83,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   registerJiraDeleteWorklog(server, ctx);
   registerJiraDeleteComment(server, ctx);
   registerJiraDeleteAttachment(server, ctx);
+  registerJiraRemoveRemoteLink(server, ctx);
   // Extensibility
   registerJiraProviderCall(server, ctx);
 }

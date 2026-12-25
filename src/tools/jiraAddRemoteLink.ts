@@ -3,6 +3,7 @@ import { z } from "zod";
 import { toMcpError } from "../util/errors.js";
 import { asRecord, asString } from "../util/json.js";
 import type { ToolContext } from "./registry.js";
+import { remoteLinkPath } from "./remoteLinkPaths.js";
 
 /** Body for POST /issue/{key}/remotelink (exported for tests). */
 export function remoteLinkBody(url: string, title?: string): Record<string, unknown> {
@@ -35,7 +36,7 @@ export function registerJiraAddRemoteLink(server: McpServer, ctx: ToolContext): 
     async (args) => {
       try {
         const created = asRecord(
-          await ctx.client.request(`api/2/issue/${encodeURIComponent(args.issueKey)}/remotelink`, {
+          await ctx.client.request(remoteLinkPath("2", args.issueKey), {
             method: "POST",
             body: remoteLinkBody(args.url, args.title),
           }),

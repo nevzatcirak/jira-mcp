@@ -40,9 +40,11 @@ const REQUIRED_TOOLS = [
   "jira_list_transitions",
   "jira_list_issue_links",
   "jira_list_watchers",
+  "jira_list_remote_links",
+  "jira_remove_remote_link",
 ];
 
-const EXPECTED_TOOL_COUNT = 34;
+const EXPECTED_TOOL_COUNT = 36;
 
 const secrets = [];
 
@@ -452,6 +454,15 @@ async function main() {
       if (!Array.isArray(res?.watchers)) throw new Error("watchers array missing");
       if (typeof res.watchCount !== "number") throw new Error("watchCount missing");
       return `issue=${key} watchers=${res.watchers.length} watchCount=${res.watchCount}`;
+    });
+
+    await check("9c jira_list_remote_links", async () => {
+      if (issueKeys.length === 0) throw new SkipCheck("no issue available from step 4");
+      const key = issueKeys[0];
+      const res = await callTool("jira_list_remote_links", { issueKey: key });
+      if (!Array.isArray(res?.links)) throw new Error("links array missing");
+      if (typeof res.count !== "number") throw new Error("count missing");
+      return `issue=${key} remoteLinks=${res.links.length}`;
     });
 
     return summarize();
