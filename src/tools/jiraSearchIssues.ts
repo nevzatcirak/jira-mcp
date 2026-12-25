@@ -3,6 +3,7 @@ import { z } from "zod";
 import { mergeFields, projectIssueCards } from "../projection/issueCard.js";
 import { JiraMcpError, toMcpError } from "../util/errors.js";
 import { asRecord, type JiraJson } from "../util/json.js";
+import { tokenPageMeta } from "../util/pagination.js";
 import type { ToolContext } from "./registry.js";
 
 const inputSchema = {
@@ -83,19 +84,11 @@ export function registerJiraSearchIssues(server: McpServer, ctx: ToolContext): v
           );
 
           const issues = Array.isArray(payload?.issues) ? payload.issues : [];
-          const nextPageToken =
-            typeof payload?.nextPageToken === "string" && payload.nextPageToken.length > 0
-              ? payload.nextPageToken
-              : null;
-          const isLast =
-            typeof payload?.isLast === "boolean" ? payload.isLast : nextPageToken === null;
-          const hasMore = !isLast;
+          const meta = tokenPageMeta(payload, args.nextPageToken);
 
           const cloudBody = {
             issues: projectIssueCards(issues),
-            isLast,
-            nextPageToken: hasMore ? nextPageToken : null,
-            hasMore,
+            ...meta,
           };
           return { content: [{ type: "text", text: JSON.stringify(cloudBody) }] };
         }

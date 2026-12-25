@@ -89,10 +89,10 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 | `jira_search_issues` | JQL search returning compact issue cards | `jql`, `fields?`, `startAt?`, `nextPageToken?`, `maxResults?` |
 | `jira_get_issue` | One issue + truncated description, optional comments/worklogs | `issueKey`, `fields?`, `maxDescriptionChars?`, `includeComments?`, `includeWorklogs?` |
 | `jira_list_boards` | Agile boards, filter by project / type / name | `projectKeyOrId?`, `type?: scrum\|kanban`, `name?` |
-| `jira_get_board_backlog` | Board backlog as issue cards, optional JQL | `boardId`, `jql?`, pagination |
+| `jira_get_board_backlog` | Board backlog as issue cards, optional JQL | `boardId`, `jql?`, `startAt?`, `nextPageToken?`, `maxResults?` |
 | `jira_list_sprints` | Sprints of a board, filter by state | `boardId`, `state?: future,active,closed` |
 
-*(also: `jira_get_board_issues` — issues currently on a board, `jira_get_sprint_issues` — issues of one sprint)*
+*(also: `jira_get_board_issues` — issues currently on a board, `jira_get_sprint_issues` — issues of one sprint; both accept the same `startAt`/`nextPageToken`/`maxResults` pagination parameters as `jira_get_board_backlog`)*
 
 ### ✍️ Writing
 
@@ -231,7 +231,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.3.2
+# @nevzatcirak/jira-mcp 1.4.0
 ```
 
 ---
@@ -316,7 +316,7 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
 
-**Cloud support.** v1.3.2: v3 endpoints for ADF content, project meta, watcher, remote link, link issues Cloud parity.
+**Cloud support.** v1.4.0: issue-list reads use the enhanced `/rest/software/1.0` endpoints with token pagination (see [Cloud vs Server/DC endpoints](#cloud-vs-serverdc-endpoints)). v1.3.2: v3 endpoints for ADF content, project meta, watcher, remote link, link issues Cloud parity.
 
 ---
 
@@ -562,13 +562,44 @@ gets its time-of-day from `startedHour` (default `07:30`):
 
 Extra fields can be merged in via `fields` (deduplicated; `*all`/`*navigable` are dropped on list endpoints).
 
-**Pagination (Server/DC & non-search tools).** All paginated tools return top-level meta:
+**Pagination (Server/DC & non-issue-list tools).** Offset-paginated tools return top-level meta:
 
 ```json
 { "total": 120, "startAt": 0, "maxResults": 25, "hasMore": true, "nextStartAt": 25 }
 ```
 
 Keep passing `startAt: nextStartAt` until `hasMore` is `false`.
+
+**Issue-list pagination (Cloud vs Server/DC).** `jira_get_board_backlog`,
+`jira_get_board_issues` and `jira_get_sprint_issues` use the same two models as
+search, depending on the deployment:
+
+- **Server/DC:** `/rest/agile/1.0/...` with `startAt`/`maxResults`; response
+  `{ total, startAt, maxResults, hasMore, nextStartAt, issues }`. Pass
+  `startAt: nextStartAt` until `hasMore` is `false`.
+- **Jira Cloud:** enhanced `/rest/software/1.0/...` with **token** pagination
+  (`nextPageToken`, `isLast`); the response has no `total`/`startAt`/`maxResults`
+  and returns `{ boardId?, sprintId?, issues, isLast, nextPageToken, hasMore }`.
+  Pass the returned `nextPageToken` on the next call until `isLast` is `true`
+  (`hasMore: false`; `nextPageToken: null`). If the server repeats the same token,
+  pagination stops instead of looping.
+
+This follows Atlassian **CHANGE 3193** (legacy issue-list endpoints stop working
+**30 January 2027**). On Cloud there is no silent fallback to `/rest/agile/1.0`:
+a 404/410 from the enhanced endpoint returns a structured `JIRA_404`/`JIRA_410`
+error naming the deployment type (`cloud`) and the requested path.
+
+### Cloud vs Server/DC endpoints
+
+Issue-list reads are routed per deployment type in one central place (`AgileClient`):
+
+| Read | Jira Cloud | Server / Data Center |
+|---|---|---|
+| `jira_get_board_backlog`, `jira_get_board_issues`, `jira_get_sprint_issues` | `/rest/software/1.0/...` (enhanced Software API, token pagination: `nextPageToken` / `isLast`) | `/rest/agile/1.0/...` (offset pagination: `startAt` / `maxResults`) |
+| Board/sprint discovery and writes | `/rest/agile/1.0/...` (not affected) | `/rest/agile/1.0/...` |
+
+Atlassian CHANGE 3193 retires the 8 legacy Agile issue-list GET endpoints on
+**30 January 2027**.
 
 **Search pagination (Cloud vs Server/DC).** `jira_search_issues` uses two different
 pagination models depending on the deployment:

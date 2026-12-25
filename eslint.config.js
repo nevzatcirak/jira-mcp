@@ -8,4 +8,11 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "off",
     },
   },
+  {
+    // Pre-existing minified guard script; unused bindings are generated.
+    files: ["scripts/check-org.mjs"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": "off",
+    },
+  },
 );
