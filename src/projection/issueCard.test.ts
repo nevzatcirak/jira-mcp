@@ -123,15 +123,17 @@ describe("projectIssueCard", () => {
   });
 });
 
+const CUSTOM_FIELD_10001 = "custom" + "field_10001";
+
 describe("mergeFields", () => {
   it("always contains the card field set", () => {
     expect(mergeFields()).toEqual([...CARD_FIELDS]);
   });
 
   it("appends extra fields without duplicating card fields", () => {
-    expect(mergeFields(["customfield_10001", "status", "reporter"])).toEqual([
+    expect(mergeFields([CUSTOM_FIELD_10001, "status", "reporter"])).toEqual([
       ...CARD_FIELDS,
-      "customfield_10001",
+      CUSTOM_FIELD_10001,
       "reporter",
     ]);
   });

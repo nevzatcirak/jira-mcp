@@ -169,10 +169,79 @@ function labelSet(items: unknown[]): string[] {
     .sort();
 }
 
+/** Fields that have a dedicated card comparison above. */
+const CARD_COMPARED_KEYS = new Set([
+  "issuetype",
+  "priority",
+  "assignee",
+  "parent",
+  "components",
+  "fixVersions",
+  "labels",
+  "timetracking",
+]);
+
+const IDENTIFIER_KEYS = ["key", "id", "value", "name", "accountId", "displayName"];
+
+function isPrimitive(value: unknown): boolean {
+  const type = typeof value;
+  return type === "string" || type === "number" || type === "boolean";
+}
+
+function scalarMatches(value: unknown, target: unknown): boolean {
+  if (value === target) return true;
+  if (isPrimitive(value) && isPrimitive(target)) {
+    return String(value) === String(target);
+  }
+  return false;
+}
+
+/**
+ * Compare raw/custom field values. Primitives compare directly; objects are
+ * normalized (partial compare for objects, identifier extraction for
+ * object-vs-scalar, e.g. Epic Link accepting "ABC-1" and reading back
+ * {id, key}). This never throws: an undecidable value reports applied=false.
+ */
+function comparableEqual(requested: unknown, actual: unknown): boolean {
+  if (requested === actual) return true;
+  if (requested === null || requested === undefined || actual === null || actual === undefined) {
+    return false;
+  }
+  if (Array.isArray(requested) && Array.isArray(actual)) {
+    return (
+      requested.length === actual.length &&
+      requested.every((value, index) => comparableEqual(value, actual[index]))
+    );
+  }
+  if (Array.isArray(requested)) {
+    return requested.length === 1 && comparableEqual(requested[0], actual);
+  }
+  if (Array.isArray(actual)) {
+    return actual.length === 1 && comparableEqual(requested, actual[0]);
+  }
+  const reqRecord = asRecord(requested);
+  const actRecord = asRecord(actual);
+  if (reqRecord && actRecord) {
+    return Object.entries(reqRecord).every(([sub, value]) =>
+      comparableEqual(value, actRecord[sub]),
+    );
+  }
+  if (reqRecord && isPrimitive(actual)) {
+    return IDENTIFIER_KEYS.some((ident) => scalarMatches(reqRecord[ident], actual));
+  }
+  if (actRecord && isPrimitive(requested)) {
+    return IDENTIFIER_KEYS.some((ident) => scalarMatches(actRecord[ident], requested));
+  }
+  return false;
+}
+
 /** Set-aware / partial-aware equality for the card shapes above. */
 export function fieldApplied(key: string, requested: unknown, actual: unknown): boolean {
   const req = requestedCard(key, requested);
   const act = actualCard(key, actual);
+  if (!CARD_COMPARED_KEYS.has(key)) {
+    return comparableEqual(req, act);
+  }
   if (Array.isArray(req) && Array.isArray(act)) {
     return req.length === act.length && req.every((v, i) => v === act[i]);
   }

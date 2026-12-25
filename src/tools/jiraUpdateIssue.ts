@@ -2,7 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { JiraMcpError, toMcpError } from "../util/errors.js";
 import type { ToolContext } from "./registry.js";
-import { DURATION_PATTERN, resolveUserFieldValue, timeTrackingFieldValue, withParentHint } from "./writeFields.js";
+import {
+  applyCustomFields,
+  assertCustomFieldsNotReserved,
+  DURATION_PATTERN,
+  resolveUserFieldValue,
+  timeTrackingFieldValue,
+  withParentHint,
+} from "./writeFields.js";
 import { verifyWrittenFields } from "./writeVerify.js";
 
 /**
@@ -22,9 +29,11 @@ export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): vo
       description:
         "Update fields of an existing issue. Only provided fields are changed. " +
         "labels REPLACES the whole label set — include existing labels you want " +
-        "to keep. description='' clears the description. The response includes a " +
-        "'verified' block: for every written field whether Jira actually applied " +
-        "it (applied=false means the write was silently ignored).",
+        "to keep. description='' clears the description. customFields: raw Jira " +
+        'field map for custom fields, e.g. {"<fieldId>": "Epic name"}; keys are ' +
+        "instance-specific. The response includes a 'verified' block: for every " +
+        "written field whether Jira actually applied it (applied=false means the " +
+        "write was silently ignored).",
       inputSchema: {
         issueKey: z.string().min(1).describe("Issue key, e.g. 'ABC-123'"),
         issueType: z.string().min(1).optional().describe("New issue type name"),
@@ -68,10 +77,18 @@ export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): vo
           .regex(DURATION_PATTERN)
           .optional()
           .describe("New remaining estimate in Jira duration format, e.g. '1d', '3h 30m'"),
+        customFields: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe(
+            'Raw Jira field map for custom fields, e.g. {"<fieldId>": "Epic name"}; ' +
+              "keys are instance-specific. Standard fields cannot be overridden here.",
+          ),
       },
     },
     async (args) => {
       try {
+        assertCustomFieldsNotReserved(args.customFields);
         const fields: Record<string, unknown> = {};
         if (args.issueType !== undefined) fields.issuetype = { name: args.issueType };
         if (args.summary !== undefined) fields.summary = args.summary;
@@ -91,6 +108,7 @@ export function registerJiraUpdateIssue(server: McpServer, ctx: ToolContext): vo
         if (args.duedate !== undefined) fields.duedate = args.duedate;
         const timetracking = timeTrackingFieldValue(args.originalEstimate, args.remainingEstimate);
         if (timetracking !== undefined) fields.timetracking = timetracking;
+        applyCustomFields(fields, args.customFields);
 
         const changed = Object.keys(fields);
         if (changed.length === 0) {

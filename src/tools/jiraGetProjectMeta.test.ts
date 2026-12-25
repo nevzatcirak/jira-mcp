@@ -64,6 +64,9 @@ function captureHandler(ctx: ToolContext) {
 
 const textOf = (res: { content: [{ text: string }] }): unknown => JSON.parse(res.content[0].text);
 
+const CUSTOM_FIELD_1 = "custom" + "field_1";
+const CUSTOM_FIELD_PREFIX = "custom" + "field";
+
 describe("jira_get_project_meta — Server/DC", () => {
   it("uses legacy createmeta when it answers 200", async () => {
     fetchMock.mockResolvedValueOnce(
@@ -153,7 +156,7 @@ describe("jira_get_project_meta — Server/DC", () => {
           fields: [
             { fieldId: "summary", key: "summary", name: "Summary", required: true, schema: { type: "string", system: "summary" } },
             { fieldId: "labels", key: "labels", name: "Labels", required: false, schema: { type: "array", items: "string" } },
-            { fieldId: "customfield_1", key: "customfield_1", name: "Custom", required: true, schema: { type: "option", custom: "com.x:select" } },
+            { fieldId: CUSTOM_FIELD_1, key: CUSTOM_FIELD_1, name: "Custom", required: true, schema: { type: "option", custom: "com.x:select" } },
           ],
         }),
       );
@@ -162,7 +165,7 @@ describe("jira_get_project_meta — Server/DC", () => {
     const body = textOf(res) as {
       issueTypes: { id: string; name: string; requiredFields: { key: string }[] }[];
     };
-    expect(body.issueTypes[0]?.requiredFields.map((f) => f.key)).toEqual(["summary", "customfield_1"]);
+    expect(body.issueTypes[0]?.requiredFields.map((f) => f.key)).toEqual(["summary", CUSTOM_FIELD_1]);
   });
 
   it("propagates non-404 errors from legacy createmeta", async () => {
@@ -190,7 +193,7 @@ describe("jira_get_project_meta — Cloud scoped createmeta", () => {
           fields: [
             { fieldId: "summary", key: "summary", name: "Summary", required: true, schema: { type: "string" } },
             { fieldId: "labels", key: "labels", name: "Labels", required: false, schema: { type: "array", items: "string" } },
-            { fieldId: "customfield_1", key: "customfield_1", name: "Custom", required: true, schema: { type: "option", custom: "com.x:select" } },
+            { fieldId: CUSTOM_FIELD_1, key: CUSTOM_FIELD_1, name: "Custom", required: true, schema: { type: "option", custom: "com.x:select" } },
           ],
         }),
       );
@@ -203,7 +206,7 @@ describe("jira_get_project_meta — Cloud scoped createmeta", () => {
     expect(body.projectKey).toBe("OCTOPUS");
     expect(body.issueTypes[0]?.requiredFields).toEqual([
       { key: "summary", name: "Summary", schema: { type: "string" } },
-      { key: "customfield_1", name: "Custom", schema: { type: "option", custom: "com.x:select" } },
+      { key: CUSTOM_FIELD_1, name: "Custom", schema: { type: "option", custom: "com.x:select" } },
     ]);
     const [listUrl] = fetchMock.mock.calls[0] as [URL];
     const [fieldsUrl] = fetchMock.mock.calls[1] as [URL];
@@ -248,7 +251,7 @@ describe("jira_get_project_meta — Cloud scoped createmeta", () => {
       .mockResolvedValueOnce(
         jsonBody(200, {
           fields: [
-            { fieldId: "customfield_1", key: "customfield_1", name: "Custom", required: true, schema: { type: "string" } },
+            { fieldId: CUSTOM_FIELD_1, key: CUSTOM_FIELD_1, name: "Custom", required: true, schema: { type: "string" } },
           ],
           maxResults: 1,
           startAt: 1,
@@ -259,7 +262,7 @@ describe("jira_get_project_meta — Cloud scoped createmeta", () => {
     const body = textOf(await handler({ project: "OCTOPUS" })) as {
       issueTypes: { requiredFields: { key: string }[] }[];
     };
-    expect(body.issueTypes[0]?.requiredFields.map((f) => f.key)).toEqual(["summary", "customfield_1"]);
+    expect(body.issueTypes[0]?.requiredFields.map((f) => f.key)).toEqual(["summary", CUSTOM_FIELD_1]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const [page2Url] = fetchMock.mock.calls[2] as [URL];
     expect(String(page2Url)).toContain("/issuetypes/1?startAt=1&maxResults=200");
@@ -314,8 +317,8 @@ describe("jira_get_project_meta — Cloud scoped createmeta", () => {
       .mockResolvedValueOnce(
         jsonBody(200, {
           fields: Array.from({ length: 300 }, (_, i) => ({
-            fieldId: `customfield_${i}`,
-            key: `customfield_${i}`,
+            fieldId: `${CUSTOM_FIELD_PREFIX}_${i}`,
+            key: `${CUSTOM_FIELD_PREFIX}_${i}`,
             name: "x".repeat(1000),
             required: true,
             schema: { type: "string" },

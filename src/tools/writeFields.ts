@@ -135,6 +135,62 @@ export async function resolveUserFieldValue(
   });
 }
 
+/**
+ * Standard fields with dedicated tool parameters. customFields must never
+ * silently override them.
+ */
+export const RESERVED_CUSTOM_FIELD_KEYS: readonly string[] = [
+  "key",
+  "project",
+  "summary",
+  "description",
+  "issuetype",
+  "assignee",
+  "priority",
+  "labels",
+  "components",
+  "parent",
+  "fixVersions",
+  "duedate",
+  "timetracking",
+];
+
+const RESERVED_CUSTOM_FIELD_KEY_SET = new Set(RESERVED_CUSTOM_FIELD_KEYS);
+
+/** Reject customFields whose keys collide with reserved standard fields. */
+export function assertCustomFieldsNotReserved(
+  customFields: Record<string, unknown> | undefined,
+): void {
+  if (customFields === undefined) return;
+  const conflicts = Object.keys(customFields).filter((key) =>
+    RESERVED_CUSTOM_FIELD_KEY_SET.has(key),
+  );
+  if (conflicts.length > 0) {
+    throw new JiraMcpError({
+      code: "INVALID_ARGUMENT",
+      message: `customFields contains reserved standard field key(s): ${conflicts.join(", ")}`,
+      hint:
+        "Standard fields have dedicated tool parameters and cannot be overridden through " +
+        "customFields. Remove the listed key(s) or use the matching parameter instead.",
+    });
+  }
+}
+
+/**
+ * Merge validated customFields into a create/update `fields` payload as-is.
+ * Reserved standard keys are rejected before any HTTP request is made.
+ */
+export function applyCustomFields(
+  fields: Record<string, unknown>,
+  customFields: Record<string, unknown> | undefined,
+): void {
+  if (customFields === undefined) return;
+  assertCustomFieldsNotReserved(customFields);
+  for (const [key, value] of Object.entries(customFields)) {
+    fields[key] = value;
+  }
+}
+
 /** Body for PUT /issue/{key}/assignee that unassigns, per deployment. */
 export async function unassignBody(ctx: ToolContext): Promise<Record<string, unknown>> {
   const { type } = await ctx.profile.resolve();

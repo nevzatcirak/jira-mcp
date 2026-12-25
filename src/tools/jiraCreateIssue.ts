@@ -3,7 +3,15 @@ import { z } from "zod";
 import { toMcpError } from "../util/errors.js";
 import { asRecord, asString } from "../util/json.js";
 import type { ToolContext } from "./registry.js";
-import { browseUrl, DURATION_PATTERN, resolveUserFieldValue, timeTrackingFieldValue, withParentHint } from "./writeFields.js";
+import {
+  applyCustomFields,
+  assertCustomFieldsNotReserved,
+  browseUrl,
+  DURATION_PATTERN,
+  resolveUserFieldValue,
+  timeTrackingFieldValue,
+  withParentHint,
+} from "./writeFields.js";
 
 const inputSchema = {
   project: z
@@ -56,6 +64,13 @@ const inputSchema = {
     .regex(DURATION_PATTERN)
     .optional()
     .describe("Remaining estimate in Jira duration format, e.g. '1d', '3h 30m'"),
+  customFields: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'Raw Jira field map for custom fields, e.g. {"<fieldId>": "Epic name"}; ' +
+        "keys are instance-specific. Standard fields cannot be overridden here.",
+    ),
 };
 
 /**
@@ -68,12 +83,15 @@ export function registerJiraCreateIssue(server: McpServer, ctx: ToolContext): vo
       title: "Create Jira issue",
       description:
         "Create an issue in any project. Returns {key, id, url}. " +
+        "customFields: raw Jira field map for custom fields, e.g. " +
+        '{"<fieldId>": "Epic name"}; keys are instance-specific. ' +
         "Note: parentKey is rejected by Cloud team-managed projects for some " +
         "hierarchy levels.",
       inputSchema,
     },
     async (args) => {
       try {
+        assertCustomFieldsNotReserved(args.customFields);
         const fields: Record<string, unknown> = {
           summary: args.summary,
           issuetype: { name: args.issueType },
@@ -95,6 +113,7 @@ export function registerJiraCreateIssue(server: McpServer, ctx: ToolContext): vo
         if (args.parentKey !== undefined) fields.parent = { key: args.parentKey };
         const timetracking = timeTrackingFieldValue(args.originalEstimate, args.remainingEstimate);
         if (timetracking !== undefined) fields.timetracking = timetracking;
+        applyCustomFields(fields, args.customFields);
 
         const created = asRecord(
           await ctx.client.request("api/2/issue", { method: "POST", body: { fields } }),

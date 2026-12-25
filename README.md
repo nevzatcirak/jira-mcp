@@ -98,8 +98,8 @@ Install the other two depending on the client you use: `npx @nevzatcirak/bitbuck
 
 | Tool | Purpose | Key parameters |
 |---|---|---|
-| `jira_create_issue` | Create an issue; returns `{key, id, url}` | `project`, `issueType`, `summary`, `description?`, `assignee?`, `priority?`, `labels?`, `parentKey?`, `originalEstimate?`, `remainingEstimate?` |
-| `jira_update_issue` | Partial update — only provided fields change | `issueKey` + any create field |
+| `jira_create_issue` | Create an issue; returns `{key, id, url}` | `project`, `issueType`, `summary`, `description?`, `assignee?`, `priority?`, `labels?`, `parentKey?`, `originalEstimate?`, `remainingEstimate?`, `customFields?` |
+| `jira_update_issue` | Partial update — only provided fields change | `issueKey` + any create field, including `customFields?` |
 | `jira_transition_issue` | Semantic move: by target status **or** transition id | `issueKey`, `toStatus?` / `transitionId?`, `comment?` |
 | `jira_assign_issue` | Assign a user, or unassign with `"-none-"` | `issueKey`, `assignee` |
 | `jira_add_comment` | Add a comment (wiki string on Server/DC, ADF on Cloud — automatic) | `issueKey`, `comment` |
@@ -118,6 +118,30 @@ and `remainingEstimate` as Jira duration strings (`"2h"`, `"1d 4h"`, `"30m"`, `"
 > number of seconds everywhere). Estimates are only sent when provided; on update, fields you
 > omit are left untouched. On Cloud, a known Atlassian bug (JRACLOUD-67539) makes a
 > single-field update overwrite the other estimate — send both together on Cloud.
+
+**Custom fields (Epics, Epic Link).** `jira_create_issue` and `jira_update_issue` accept an
+optional `customFields` object: a raw Jira field map passed through to Jira as-is (for example
+to satisfy a required Epic Name or to set Epic Link). Field IDs below are **examples only** —
+IDs are instance-specific and must be discovered with `jira_get_project_meta` or from a Jira
+administrator:
+
+```json
+{ "tool": "jira_create_issue", "arguments": { "project": "CI", "issueType": "Epic", "summary": "Platform epic", "customFields": { "customfield_10008": "Epic Name" } } }
+```
+
+```json
+{ "tool": "jira_update_issue", "arguments": { "issueKey": "CI-123", "customFields": { "customfield_10006": "CI-456" } } }
+```
+
+> **Notes:** custom field IDs are instance-specific (`customfield_10008` / `customfield_10006`
+> here are only examples — get yours from `jira_get_project_meta` or Jira admin). Team-managed
+> projects use the `parent` hierarchy for epics instead of Epic Link. Reserved standard fields
+> (`key`, `project`, `summary`, `description`, `issuetype`, `assignee`, `priority`, `labels`,
+> `components`, `parent`, `fixVersions`, `duedate`, `timetracking`) cannot be overridden
+> through `customFields`; a collision returns an `INVALID_ARGUMENT` error before any HTTP request.
+> `jira_update_issue`'s `verified` block includes every custom field key.
+> For consistency: `jira_transition_issue` keeps its raw `fields` parameter, while
+> create/update use `customFields`.
 
 **Watchers (Monitored By).** Jira's *Monitored By* field is the **watchers** API. Use
 `jira_add_watcher` / `jira_remove_watcher` / `jira_list_watchers` to manage who follows a task —
@@ -231,7 +255,7 @@ node dist/index.js
 
 ```bash
 jira-mcp --version
-# @nevzatcirak/jira-mcp 1.4.0
+# @nevzatcirak/jira-mcp 1.5.0
 ```
 
 ---
@@ -315,6 +339,8 @@ boards have no backlog — use `jira_get_board_issues` with a JQL filter instead
 | Auto-detect | `JIRA_INSTANCE_TYPE=auto` probes `/rest/api/2/serverInfo` once and caches the deployment type | |
 
 Config problems never crash the server — the tool call fails with a structured `CONFIG_MISSING` error listing the missing fields.
+
+**v1.5.0:** `jira_create_issue` / `jira_update_issue` accept raw `customFields` maps (for example Epic Name / Epic Link) with reserved-key protection and write-verify coverage.
 
 **Cloud support.** v1.4.0: issue-list reads use the enhanced `/rest/software/1.0` endpoints with token pagination (see [Cloud vs Server/DC endpoints](#cloud-vs-serverdc-endpoints)). v1.3.2: v3 endpoints for ADF content, project meta, watcher, remote link, link issues Cloud parity.
 
