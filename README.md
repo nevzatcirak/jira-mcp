@@ -27,15 +27,15 @@ Raw Jira REST payloads are enormous — every issue drags avatars, schemas, chan
 | Context cost (25 issues) | ~1 MB / ~250K tokens *(typical)* | ~5.7 KB / ~1.4K tokens *(measured)* |
 | Reduction | — | **~99% smaller** |
 
-**Measurement context** (measured values): Jira Server/DC instance, Scrum board
-(`boardId: 10212`), `jira_get_board_backlog` with `maxResults=25` — 25 issue cards
+**Measurement context** (measured values): Jira Server/DC instance, Scrum board,
+`jira_get_board_backlog` with `maxResults=25` — 25 issue cards
 from the real response, ~230 bytes per issue on average. The raw-payload column has
 **no measured baseline for this instance**: it uses the typical v2 search response
 size of ~40 KB per issue, so those numbers are labeled *typical*, not measured.
 Card fields used in the measurement: `key`, `summary`, `type`, `status`, `assignee`,
 `priority`, `labels`, `parent`, `updated`.
 
-An example card from that measurement, verbatim:
+An illustrative card in the same format (invented data):
 
 ```json
 {
