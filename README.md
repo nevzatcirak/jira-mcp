@@ -39,11 +39,11 @@ An illustrative card in the same format (invented data):
 
 ```json
 {
-  "key": "DEMO-215",
-  "summary": "Retry failed webhook deliveries with exponential backoff",
+  "key": "XXX-215",
+  "summary": "OPA güncelleme yeteneğin sağlanması",
   "type": "Task",
   "status": "Resolved",
-  "assignee": "Jane Doe",
+  "assignee": "Mahmut İnce",
   "priority": "Medium",
   "labels": [],
   "parent": null,
