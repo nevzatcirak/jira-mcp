@@ -39,11 +39,11 @@ An example card from that measurement, verbatim:
 
 ```json
 {
-  "key": "KAPI-215",
-  "summary": "Sync servisindeki OPA güncelleme yeteneğin Kapı tarafından sağlanması",
+  "key": "XXX-215",
+  "summary": "OPA güncelleme yeteneğin sağlanması",
   "type": "Task",
   "status": "Resolved",
-  "assignee": "Barış Buğra ÖZDEMİR",
+  "assignee": "Mahmut İnce",
   "priority": "Medium",
   "labels": [],
   "parent": null,
